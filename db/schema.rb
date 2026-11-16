@@ -207,6 +207,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "settings", default: {}, null: false
+    t.string "skipped_pdf_paths", default: [], null: false, array: true
     t.index ["user_id"], name: "index_exports_on_user_id"
   end
 
