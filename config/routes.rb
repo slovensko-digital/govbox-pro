@@ -143,6 +143,7 @@ Rails.application.routes.draw do
       member do
         get 'download'
         get 'download_pdf'
+        post 'prepare_pdf'
         get 'signing_data'
         get 'download_archived'
       end

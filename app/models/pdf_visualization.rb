@@ -16,6 +16,8 @@ class PdfVisualization < ApplicationRecord
 
   enum :status, { pending: 0, ready: 1, failed: 2, too_large: 3 }
 
+  after_update_commit :broadcast_to_message
+
   def current?
     content_digest == owner.content_digest
   end
@@ -31,5 +33,23 @@ class PdfVisualization < ApplicationRecord
   # Preparing it again would not give a different answer.
   def settled?
     downloadable? || preparing? || (too_large? && current?)
+  end
+  private
+
+  def broadcast_to_message
+    form = owner.try(:message_object) || owner
+
+    Turbo::StreamsChannel.broadcast_replace_to(
+      form, :pdf,
+      target: ActionView::RecordIdentifier.dom_id(form, :pdf_status),
+      renderable: PdfStatusComponent.new(message_object: form),
+      layout: false
+    )
+    Turbo::StreamsChannel.broadcast_replace_to(
+      form, :pdf,
+      target: ActionView::RecordIdentifier.dom_id(form, :pdf_menu_item),
+      renderable: PdfMenuItemComponent.new(message_object: form),
+      layout: false
+    )
   end
 end

@@ -50,6 +50,13 @@ class MessageObjectsController < ApplicationController
     redirect_back_or_to(message_thread_path(@message_object.message.thread), alert: MessageObjectHelper::PDF_TOO_LARGE_MESSAGE)
   end
 
+  def prepare_pdf
+    authorize @message_object
+
+    source = @message_object.fs_pdf_source or raise ActiveRecord::RecordNotFound
+    source.prepare_pdf!
+  end
+
   def download_archived
     authorize @message_object
     send_data @message_object.archived_object.content, filename: MessageObjectHelper.displayable_name(@message_object), type: @message_object.mimetype, disposition: :download

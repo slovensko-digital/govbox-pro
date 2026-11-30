@@ -2,6 +2,7 @@ require "test_helper"
 
 class PdfVisualizationTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
+  include Turbo::Broadcastable::TestHelper
 
   setup do
     @form = message_objects(:fs_accountants_dphv21_form)
@@ -71,6 +72,26 @@ class PdfVisualizationTest < ActiveSupport::TestCase
     inner_form = @form.nested_message_objects.create!(name: "form.xml", mimetype: "application/xml", content: "<x/>")
 
     assert_equal inner_form, @form.fs_pdf_source
+  end
+  test "a finished PDF is shown to everyone who has the message open" do
+    with_fs_pdf_supported
+    visualization = @form.prepare_pdf!
+
+    streams = capture_turbo_stream_broadcasts([ @form, :pdf ]) { visualization.update!(status: :ready, content: "%PDF") }
+
+    assert_equal [ "pdf_status_message_object_#{@form.id}", "pdf_menu_item_message_object_#{@form.id}" ], streams.map { _1["target"] }
+    assert_includes streams.first.text, "PDF je pripravené."
+  end
+
+  test "a finished PDF of a signed form is shown on the form, not on the form inside it" do
+    with_fs_pdf_supported
+    @form.update_columns(is_signed: true)
+    inner_form = @form.nested_message_objects.create!(name: "form.xml", mimetype: "application/xml", content: "<x/>")
+    visualization = inner_form.prepare_pdf!
+
+    streams = capture_turbo_stream_broadcasts([ @form, :pdf ]) { visualization.update!(status: :ready, content: "%PDF") }
+
+    assert_includes streams.map { _1["target"] }, "pdf_status_message_object_#{@form.id}"
   end
 
   private
