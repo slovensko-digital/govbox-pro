@@ -44,7 +44,7 @@ class PdfVisualizationTest < ActiveSupport::TestCase
   end
 
   test "a PDF still pending long after its job must have died can be prepared again" do
-    @form.prepare_pdf!.update_columns(updated_at: 2.hours.ago)
+    @form.prepare_pdf!.update_columns(updated_at: (PdfVisualization::PREPARING_AT_MOST + 1.minute).ago)
 
     assert_enqueued_jobs(1) { @form.reload.prepare_pdf! }
   end
@@ -73,6 +73,7 @@ class PdfVisualizationTest < ActiveSupport::TestCase
 
     assert_equal inner_form, @form.fs_pdf_source
   end
+
   test "a finished PDF is shown to everyone who has the message open" do
     with_fs_pdf_supported
     visualization = @form.prepare_pdf!
@@ -92,6 +93,20 @@ class PdfVisualizationTest < ActiveSupport::TestCase
     streams = capture_turbo_stream_broadcasts([ @form, :pdf ]) { visualization.update!(status: :ready, content: "%PDF") }
 
     assert_includes streams.map { _1["target"] }, "pdf_status_message_object_#{@form.id}"
+  end
+  test "two first clicks at the same time do not fail" do
+    @form.pdf_visualization
+    MessageObject.find(@form.id).prepare_pdf!
+
+    assert_nothing_raised { @form.prepare_pdf! }
+  end
+
+  test "starting to prepare a PDF is shown to everyone who has the message open" do
+    with_fs_pdf_supported
+
+    streams = capture_turbo_stream_broadcasts([ @form, :pdf ]) { @form.prepare_pdf! }
+
+    assert_includes streams.find { _1["target"] == "pdf_status_message_object_#{@form.id}" }&.text.to_s, "Pripravujeme PDF"
   end
 
   private

@@ -1,4 +1,9 @@
 class GeneratePdfVisualizationJob < ApplicationJob
+  retry_on StandardError, attempts: 1 do |job, error|
+    Rollbar.error(error)
+    job.arguments.first.failed!
+  end
+
   discard_on ActiveJob::DeserializationError
 
   retry_on Fs::Api::PdfVisualizationUnavailable, wait: :polynomially_longer, attempts: 3 do |job, _error|
@@ -6,7 +11,10 @@ class GeneratePdfVisualizationJob < ApplicationJob
   end
 
   def perform(pdf_visualization)
+    requested_for = pdf_visualization.content_digest
     pdf = pdf_visualization.owner.prepare_pdf_visualization_from_form(in_background: true)
+    return if pdf_visualization.reload.content_digest != requested_for # prepared again for newer content meanwhile
+
     pdf_visualization.update!(status: pdf ? :ready : :failed, content: pdf)
   rescue Fs::Api::PdfVisualizationTooLarge
     pdf_visualization.too_large!

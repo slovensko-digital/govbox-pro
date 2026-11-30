@@ -16,7 +16,10 @@ class PdfVisualization < ApplicationRecord
 
   enum :status, { pending: 0, ready: 1, failed: 2, too_large: 3 }
 
-  after_update_commit :broadcast_to_message
+  # The job asks the FS API up to 3 times, each time up to 10 requests of 4 minutes.
+  PREPARING_AT_MOST = 3.hours
+
+  after_save_commit :broadcast_to_message
 
   def current?
     content_digest == owner.content_digest
@@ -27,13 +30,14 @@ class PdfVisualization < ApplicationRecord
   end
 
   def preparing?
-    pending? && current? && updated_at > 1.hour.ago
+    pending? && current? && updated_at > PREPARING_AT_MOST.ago
   end
 
   # Preparing it again would not give a different answer.
   def settled?
     downloadable? || preparing? || (too_large? && current?)
   end
+
   private
 
   def broadcast_to_message

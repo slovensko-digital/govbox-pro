@@ -63,7 +63,7 @@ class PdfStatusComponentTest < ViewComponent::TestCase
   end
 
   test "a PDF still pending long after its job must have died is not shown as being prepared" do
-    @form.prepare_pdf!.update_columns(updated_at: 2.hours.ago)
+    @form.prepare_pdf!.update_columns(updated_at: (PdfVisualization::PREPARING_AT_MOST + 1.minute).ago)
 
     render_inline(PdfStatusComponent.new(message_object: @form.reload))
 

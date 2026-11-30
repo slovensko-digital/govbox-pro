@@ -61,6 +61,33 @@ class GeneratePdfVisualizationJobTest < ActiveJob::TestCase
     assert @visualization.reload.failed?
   end
 
+  test "a PDF finishing after the form was changed and prepared again is not downloadable" do
+    fs_api = fs_api_answering do
+      @form.message_object_datum.update_column(:blob, "<changed/>")
+      @form.reload.prepare_pdf!
+      "%PDF-of-old-content"
+    end
+
+    FsEnvironment.fs_client.stub(:api, fs_api) { GeneratePdfVisualizationJob.perform_now(@visualization) }
+
+    assert_not @visualization.reload.downloadable?
+  end
+
+  test "an unexpected error marks the PDF as failed instead of retrying forever" do
+    fs_api = fs_api_answering { raise "Grover: page crashed" }
+    reported = []
+
+    Rollbar.stub(:error, ->(error, *) { reported << error }) do
+      FsEnvironment.fs_client.stub(:api, fs_api) do
+        perform_enqueued_jobs { GeneratePdfVisualizationJob.perform_later(@visualization) }
+      end
+    end
+
+    assert_equal 1, fs_api.calls.size
+    assert @visualization.reload.failed?
+    assert_equal [ "Grover: page crashed" ], reported.map(&:message)
+  end
+
   private
 
   def fs_api_answering(&answer)

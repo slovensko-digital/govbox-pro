@@ -15,6 +15,8 @@ module PdfVisualizationOperations
       visualization.update!(status: :pending, content: nil, content_digest: content_digest)
       GeneratePdfVisualizationJob.perform_later(visualization)
       visualization
+    rescue ActiveRecord::RecordNotUnique
+      reload_pdf_visualization # someone else has just started preparing it
     end
 
     def content_digest
