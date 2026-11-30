@@ -6,7 +6,25 @@ module PdfVisualizationOperations
   UPVS_FORM_IDENTIFIER_PATTERN = /([^\/]+)\/(\d+\.\d+)\z/
 
   included do
+    has_one :pdf_visualization, as: :owner, dependent: :destroy
+
+    def prepare_pdf!
+      return pdf_visualization if pdf_visualization&.settled?
+
+      visualization = pdf_visualization || build_pdf_visualization
+      visualization.update!(status: :pending, content: nil, content_digest: content_digest)
+      GeneratePdfVisualizationJob.perform_later(visualization)
+      visualization
+    end
+
+    def content_digest
+      Digest::SHA256.hexdigest(content.to_s)
+    end
+
     def prepare_pdf_visualization(in_background: false)
+      prepared = fs_pdf_source&.pdf_visualization
+      return prepared.content if prepared&.downloadable?
+
       pdf = prepare_pdf_visualization_from_template || prepare_pdf_visualization_from_form(in_background: in_background)
       return pdf if pdf || fs_pdf_visualization_supported?
 
@@ -17,6 +35,11 @@ module PdfVisualizationOperations
       return unless form? && xml_content?
 
       message.form.try(:pdf_visualization, self, in_background: in_background)
+    end
+
+    # The object the FS API makes the PDF of: for a signed form, the form inside it.
+    def fs_pdf_source
+      try(:nested_message_objects)&.find(&:fs_pdf_visualization_supported?) || (self if fs_pdf_visualization_supported?)
     end
 
     def fs_pdf_visualization_supported?

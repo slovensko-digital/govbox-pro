@@ -238,6 +238,44 @@ class ExportJobTest < ActiveJob::TestCase
     assert_equal [ { in_background: true } ], fs_api.calls, "An export has no one waiting on it, so it may wait for the FS API"
   end
 
+  test "an export takes a PDF already stored for the form instead of asking the FS API" do
+    export = pdf_export
+    export.update_settings('originals' => false)
+    object = fs_pdf_supported_form
+    object.prepare_pdf!.update!(status: :ready, content: "%PDF-stored")
+    fs_api = unavailable_fs_api
+    zip = nil
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      zip = ::Zip::OutputStream.write_buffer do |stream|
+        ExportJob.new.write_object(object, export: export, zip: stream, used_paths: Set.new)
+      end
+    end
+
+    assert_empty fs_api.calls
+    assert_equal [ "%PDF-stored" ], zip_entry_contents(zip)
+  end
+
+  test "an export asks the FS API again when the stored PDF was made for older content" do
+    export = pdf_export
+    export.update_settings('originals' => false)
+    object = fs_pdf_supported_form
+    object.prepare_pdf!.update!(status: :ready, content: "%PDF-old")
+    object.message_object_datum.update_column(:blob, "<changed/>")
+    object.reload
+    fs_api = unavailable_fs_api
+
+    reported_errors do
+      FsEnvironment.fs_client.stub :api, fs_api do
+        ::Zip::OutputStream.write_buffer do |stream|
+          ExportJob.new.write_object(object, export: export, zip: stream, used_paths: Set.new)
+        end
+      end
+    end
+
+    assert_equal 1, fs_api.calls.size
+  end
+
   test "an FS API unavailable again and again stops the export waiting on it for the rest of its forms" do
     export = pdf_export
     fs_api = down_fs_api
@@ -461,6 +499,12 @@ class ExportJobTest < ActiveJob::TestCase
     assert_equal "SSD main/1234-Rozh_o_pokute_§155_ods.1_písm.g)_no (1).asice", file_paths.last
     file_paths << ExportJob.new.export_object_filepath(message.objects.last, export: export, other_file_names: file_paths, pdf: true)
     assert_equal "SSD main/1234-Rozh_o_pokute_§155_ods.1_písm.g)_no (1).pdf", file_paths.last
+  end
+
+  def zip_entry_contents(buffer)
+    entries = []
+    Zip::File.open_buffer(buffer.string) { |zip| zip.each { |entry| entries << entry.get_input_stream.read } }
+    entries
   end
 
   def zip_entry_names(buffer)
