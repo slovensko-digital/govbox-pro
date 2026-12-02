@@ -30,7 +30,7 @@ class ExportJob < ApplicationJob
   class PdfVisualizationFailed < StandardError
   end
 
-  retry_on PdfVisualizationFailed, wait: :polynomially_longer, attempts: 3
+  FS_API_OUTAGE_AFTER = 3
 
   after_discard do |job, _error|
     export = job.arguments.first
@@ -41,6 +41,7 @@ class ExportJob < ApplicationJob
 
   def perform(export)
     used_paths = reserved_paths(export)
+    export.skipped_pdf_paths = []
 
     export_content = ::Zip::OutputStream.write_buffer do |zip|
       each_export_object(export) do |object|
@@ -51,6 +52,7 @@ class ExportJob < ApplicationJob
     end
 
     FileStorage.new.store("exports", export.file_name, export_content.string.force_encoding("UTF-8"))
+    export.update_columns(skipped_pdf_paths: export.skipped_pdf_paths)
 
     export.user.notifications.create!(
       type: Notifications::ExportFinished,
@@ -61,7 +63,9 @@ class ExportJob < ApplicationJob
   def write_object(object, export:, zip:, used_paths:)
     written = false
     each_object_file(object, export: export, used_paths: used_paths) do |path, source, render_pdf|
-      content = render_pdf ? pdf_visualization(source) : source.content
+      content = render_pdf ? pdf_visualization(source, export: export, file_path: path) : source.content
+      next unless content
+
       zip.put_next_entry(path)
       zip.write(content)
       written = true
@@ -69,8 +73,26 @@ class ExportJob < ApplicationJob
     EventBus.publish(:message_object_downloaded, object) if written
   end
 
-  def pdf_visualization(object)
-    object.prepare_pdf_visualization || raise(PdfVisualizationFailed, pdf_visualization_failure(object))
+  def pdf_visualization(object, export:, file_path:)
+    if @fs_api_outages.to_i >= FS_API_OUTAGE_AFTER && object.fs_pdf_visualization_supported?
+      return skip_pdf_visualization(export: export, file_path: file_path)
+    end
+
+    object.prepare_pdf_visualization(in_background: true) ||
+      skip_pdf_visualization(export: export, file_path: file_path, error: PdfVisualizationFailed.new(pdf_visualization_failure(object)))
+  rescue Fs::Api::PdfVisualizationTooLarge
+    skip_pdf_visualization(export: export, file_path: file_path)
+  rescue Fs::Api::PdfVisualizationUnavailable => error
+    @fs_api_outages = @fs_api_outages.to_i + 1
+    skip_pdf_visualization(export: export, file_path: file_path, error: error)
+  rescue StandardError => error
+    skip_pdf_visualization(export: export, file_path: file_path, error: error)
+  end
+
+  def skip_pdf_visualization(export:, file_path:, error: nil)
+    Rollbar.error(error, file_path: file_path) if error
+    export.skipped_pdf_paths << file_path
+    nil
   end
 
   def pdf_visualization_failure(object)

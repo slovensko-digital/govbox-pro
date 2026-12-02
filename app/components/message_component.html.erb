@@ -39,6 +39,10 @@
         <%= render MessageStateComponent.new(message: @message, classes: "hidden md:flex") %>
       </div>
     </div>
+    <% if @message.form_object&.fs_pdf_source %>
+      <%= helpers.turbo_stream_from @message.form_object, :pdf %>
+      <%= render PdfStatusComponent.new(message_object: @message.form_object) %>
+    <% end %>
     <% if @message.visualizable_body? %>
       <div class="flex flex-col justify-stretch items-start relative gap-4 p-6 border-t-0 border-r-0 border-b border-l-0 border-gray-200">
 

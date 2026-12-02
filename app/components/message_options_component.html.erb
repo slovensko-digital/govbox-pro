@@ -6,10 +6,7 @@
         Stiahnuť správu
       <% end %>
       <% if @message.form_object&.downloadable_as_pdf? %>
-        <%= link_to download_pdf_message_message_object_path(@message, @message.form_object), data: { turbo_frame: '_top', turbo: false }, class: 'whitespace-nowrap flex gap-3', role: 'menu-item', tabindex: -1 do %>
-          <%= render Common::IconComponent.new("document-arrow-down", classes: "w-5 h-5") %>
-          Stiahnuť ako PDF
-        <% end %>
+        <%= render PdfMenuItemComponent.new(message_object: @message.form_object) %>
       <% end %>
       <%= link_to export_message_path(@message), data: { turbo_frame: '_top', turbo: false }, class: 'whitespace-nowrap flex gap-3', role: 'menu-item', tabindex: -1 do %>
         <%= render Common::IconComponent.new("folder-arrow-down", classes: "w-5 h-5") %>

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -207,6 +207,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "settings", default: {}, null: false
+    t.string "skipped_pdf_paths", default: [], null: false, array: true
     t.index ["user_id"], name: "index_exports_on_user_id"
   end
 
@@ -637,6 +638,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
     t.index ["message_id"], name: "index_notifications_on_message_id"
     t.index ["message_thread_id"], name: "index_notifications_on_message_thread_id"
     t.index ["user_id"], name: "index_notifications_on_user_id"
+  end
+
+  create_table "pdf_visualizations", force: :cascade do |t|
+    t.string "owner_type", null: false
+    t.bigint "owner_id", null: false
+    t.integer "status", null: false
+    t.string "content_digest", null: false
+    t.binary "content"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["owner_type", "owner_id"], name: "index_pdf_visualizations_on_owner", unique: true
   end
 
   create_table "searchable_message_threads", force: :cascade do |t|
