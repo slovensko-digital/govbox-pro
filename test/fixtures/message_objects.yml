@@ -21,7 +21,7 @@ ssd_main_general_draft_one_form:
 
 ssd_main_general_draft_one_attachment:
   message: ssd_main_general_draft_one
-  name: MyString
+  name: Attachment
   mimetype: application/pdf
   object_type: ATTACHMENT
 
