@@ -1,7 +1,7 @@
 require "test_helper"
 
 class ExportTest < ActiveSupport::TestCase
-  fixtures :users
+  fixtures :users, :message_threads, :messages, :message_objects
 
   def setup
     Current.user = users(:basic)
@@ -30,5 +30,253 @@ class ExportTest < ActiveSupport::TestCase
     export = Export.create!(user: Current.user, message_thread_ids: [], settings: { 'messages' => true })
     export.settings['messages'] = true
     assert export.valid?
+  end
+
+  test 'original format defaults to enabled for existing settings' do
+    export = Export.new(user: Current.user, settings: { 'messages' => true })
+    assert_equal true, export.settings_object.originals
+  end
+
+  test 'original format checkbox values are normalized and survive reload' do
+    export = Export.create!(user: Current.user, settings: { 'messages' => true })
+    assert export.update_settings('originals' => '0', 'pdf' => '1')
+    assert_equal false, export.reload.settings_object.originals
+    assert export.update_settings('originals' => '1')
+    assert_equal true, export.reload.settings_object.originals
+  end
+
+  test 'messages require at least one format even when summary is selected' do
+    export = Export.create!(user: Current.user, settings: { 'messages' => true, 'summary' => true })
+    refute export.update_settings('originals' => '0', 'pdf' => '0')
+    assert_includes export.errors[:base], I18n.t('activerecord.errors.models.export.attributes.base.empty_message_formats')
+  end
+
+  test 'summary only export does not require a message format' do
+    export = Export.create!(user: Current.user, settings: { 'summary' => true })
+    assert export.update_settings('messages' => '0', 'originals' => '0', 'pdf' => '0')
+  end
+
+  test "filtered_messages returns all messages when direction is 'all'" do
+    thread = message_threads(:fs_accountants_thread1)
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "message_direction" => "all" }
+    )
+
+    result = export.filtered_messages(thread)
+    inbox_count = thread.messages.inbox.count
+    outbox_count = thread.messages.outbox.count
+    assert_equal inbox_count + outbox_count, result.count
+  end
+
+  test "filtered_messages returns only outbox messages when direction is 'outbox'" do
+    thread = message_threads(:fs_accountants_thread1)
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "message_direction" => "outbox" }
+    )
+
+    result = export.filtered_messages(thread)
+    assert result.all?(&:outbox), "Expected only outbox messages"
+    assert_equal thread.messages.outbox.count, result.count
+  end
+
+  test "filtered_messages returns only inbox messages when direction is 'inbox'" do
+    thread = message_threads(:fs_accountants_thread1)
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "message_direction" => "inbox" }
+    )
+
+    result = export.filtered_messages(thread)
+    assert result.none?(&:outbox), "Expected only inbox messages"
+    assert_equal thread.messages.inbox.count, result.count
+  end
+
+  test "filtered_messages defaults to all messages when setting is missing" do
+    thread = message_threads(:fs_accountants_thread1)
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: {}
+    )
+    export.valid?
+
+    result = export.filtered_messages(thread)
+    assert_equal thread.messages.count, result.count
+  end
+
+  test "normalize_settings sets message_direction to 'all' when blank" do
+    export = Export.new(user: Current.user, settings: {})
+    export.valid?
+    assert_equal "all", export.settings["message_direction"]
+  end
+
+  test "normalize_settings rejects unknown message_direction values" do
+    export = Export.new(user: Current.user, settings: { "message_direction" => "sideways" })
+    export.valid?
+    assert_equal "all", export.settings["message_direction"]
+  end
+
+  test "normalize_settings preserves valid message_direction values" do
+    %w[all inbox outbox].each do |direction|
+      export = Export.new(user: Current.user, settings: { "message_direction" => direction })
+      export.valid?
+      assert_equal direction, export.settings["message_direction"]
+    end
+  end
+
+  test "normalize_settings casts by_form and by_type values to boolean" do
+    export = Export.new(user: Current.user, settings: { "summary" => true, "by_form" => { "DPHv20" => "0", "DPHv21" => "1", "DPHv22" => true }, "by_type" => { "App.GeneralAgenda" => "0", "Other" => "1" } })
+    export.valid?
+    assert_equal false, export.settings.dig("by_form", "DPHv20"), '"0" must not stay truthy'
+    assert_equal true, export.settings.dig("by_form", "DPHv21")
+    assert_equal true, export.settings.dig("by_form", "DPHv22")
+    assert_equal false, export.settings.dig("by_type", "App.GeneralAgenda")
+    assert_equal true, export.settings.dig("by_type", "Other")
+  end
+
+  test "filtered_messages with only from date returns messages on or after that date" do
+    thread = message_threads(:fs_accountants_thread1)
+    outbox_msg = messages(:fs_accountants_thread1_outbox_message)
+    future_date = outbox_msg.delivered_at.to_date + 1.day
+
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "delivered_at_from" => future_date.iso8601 }
+    )
+    export.valid?
+
+    result = export.filtered_messages(thread)
+    assert_not_includes result, outbox_msg
+  end
+
+  test "filtered_messages with only to date returns messages on or before that date" do
+    thread = message_threads(:fs_accountants_thread1)
+    outbox_msg = messages(:fs_accountants_thread1_outbox_message)
+    past_date = outbox_msg.delivered_at.to_date - 1.day
+
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "delivered_at_to" => past_date.iso8601 }
+    )
+    export.valid?
+
+    result = export.filtered_messages(thread)
+    assert_not_includes result, outbox_msg
+  end
+
+  test "filtered_messages with both dates uses full range" do
+    thread = message_threads(:fs_accountants_thread1)
+    outbox_msg = messages(:fs_accountants_thread1_outbox_message)
+    date = outbox_msg.delivered_at.to_date
+
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "delivered_at_from" => date.iso8601, "delivered_at_to" => date.iso8601 }
+    )
+    export.valid?
+
+    result = export.filtered_messages(thread)
+    assert_includes result, outbox_msg
+  end
+
+  test "filtered_messages with no dates applies no date filtering" do
+    thread = message_threads(:fs_accountants_thread1)
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: {}
+    )
+    export.valid?
+
+    result = export.filtered_messages(thread)
+    assert_equal thread.messages.count, result.count
+  end
+
+  test "filtered_messages with date range combined with inbox direction" do
+    thread = message_threads(:fs_accountants_thread1)
+    inbox_msg = messages(:fs_accountants_thread1_inbox_message)
+    date = inbox_msg.delivered_at.to_date
+
+    export = Export.new(
+      user: Current.user,
+      message_thread_ids: [thread.id],
+      settings: { "message_direction" => "inbox", "delivered_at_from" => date.iso8601, "delivered_at_to" => date.iso8601 }
+    )
+    export.valid?
+
+    result = export.filtered_messages(thread)
+    assert result.all? { |m| !m.outbox }, "should only return inbox messages"
+    assert_includes result, inbox_msg
+  end
+
+  test "normalize_settings parses valid ISO-8601 date string for delivered_at_from" do
+    export = Export.new(user: Current.user, settings: { "delivered_at_from" => "2025-01-15" })
+    export.valid?
+    assert_equal Date.new(2025, 1, 15), export.settings["delivered_at_from"]
+  end
+
+  test "normalize_settings parses valid ISO-8601 date string for delivered_at_to" do
+    export = Export.new(user: Current.user, settings: { "delivered_at_to" => "2025-06-30" })
+    export.valid?
+    assert_equal Date.new(2025, 6, 30), export.settings["delivered_at_to"]
+  end
+
+  test "normalize_settings rejects invalid date string, sets nil" do
+    export = Export.new(user: Current.user, settings: { "delivered_at_from" => "not-a-date" })
+    export.valid?
+    assert_nil export.settings["delivered_at_from"]
+  end
+
+  test "normalize_settings accepts nil for dates" do
+    export = Export.new(user: Current.user, settings: { "delivered_at_from" => nil })
+    export.valid?
+    assert_nil export.settings["delivered_at_from"]
+  end
+
+  test "normalize_settings accepts empty string for dates, sets nil" do
+    export = Export.new(user: Current.user, settings: { "delivered_at_from" => "" })
+    export.valid?
+    assert_nil export.settings["delivered_at_from"]
+  end
+
+  test "export is invalid when delivered_at_from is after delivered_at_to" do
+    export = Export.create!(user: Current.user, message_thread_ids: [], settings: { "summary" => true })
+    export.settings["delivered_at_from"] = "2025-06-30"
+    export.settings["delivered_at_to"]   = "2025-01-01"
+    refute export.valid?
+    assert export.errors[:base].any? { |e| e.include?("od") || e.include?("do") || e.include?("dátum") || e.include?("rozsah") || e.include?("range") || e.include?("from") || e.include?("to") }
+  end
+
+  test "export is valid when delivered_at_from equals delivered_at_to" do
+    export = Export.create!(user: Current.user, message_thread_ids: [], settings: { "summary" => true })
+    export.settings["delivered_at_from"] = "2025-06-30"
+    export.settings["delivered_at_to"]   = "2025-06-30"
+    assert export.valid?
+  end
+
+  test 'file_name returns old naming logic if old file exists' do
+    export = exports(:one)
+    old_name = "#{export.user.tenant.id}/govbox-pro-export-#{export.created_at.to_date}.zip"
+
+    File.stub(:exist?, true) do
+      assert_equal old_name, export.file_name
+    end
+  end
+
+  test 'file_name returns new naming logic if old file does not exist' do
+    export = exports(:one)
+    new_name = "#{export.user.tenant.id}/govbox-pro-export-##{export.id}-#{export.created_at.to_date}.zip"
+
+    File.stub(:exist?, false) do
+      assert_equal new_name, export.file_name
+    end
   end
 end

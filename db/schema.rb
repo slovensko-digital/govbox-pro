@@ -10,10 +10,10 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
   # These are extensions that must be enabled in order to support this database
+  enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
-  enable_extension "plpgsql"
   enable_extension "unaccent"
 
   # Custom types defined in this database.
@@ -162,6 +162,16 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.index ["tenant_id"], name: "index_automation_webhooks_on_tenant_id"
   end
 
+  create_table "box_groups", force: :cascade do |t|
+    t.bigint "box_id", null: false
+    t.bigint "group_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["box_id", "group_id"], name: "index_box_groups_on_box_id_and_group_id", unique: true
+    t.index ["box_id"], name: "index_box_groups_on_box_id"
+    t.index ["group_id"], name: "index_box_groups_on_group_id"
+  end
+
   create_table "boxes", force: :cascade do |t|
     t.string "name", null: false
     t.string "uri", null: false
@@ -174,6 +184,7 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.jsonb "settings", default: {}, null: false
     t.string "type"
     t.string "export_name", null: false
+    t.boolean "active", default: true, null: false
     t.index ["tenant_id", "short_name"], name: "index_boxes_on_tenant_id_and_short_name", unique: true
     t.index ["tenant_id"], name: "index_boxes_on_tenant_id"
   end
@@ -184,6 +195,7 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.jsonb "settings", default: {}
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "active", default: true, null: false
     t.index ["api_connection_id"], name: "index_boxes_api_connections_on_api_connection_id"
     t.index ["box_id", "api_connection_id"], name: "index_boxes_api_connections_on_box_id_and_api_connection_id", unique: true
     t.index ["box_id"], name: "index_boxes_api_connections_on_box_id"
@@ -213,7 +225,7 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
 
   create_table "filters", force: :cascade do |t|
     t.bigint "tenant_id", null: false
-    t.bigint "author_id", null: false
+    t.bigint "author_id"
     t.string "name", null: false
     t.string "query", null: false
     t.integer "position", null: false
@@ -230,6 +242,26 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["box_id"], name: "index_folders_on_box_id"
+  end
+
+  create_table "fs_form_attachment_groups", force: :cascade do |t|
+    t.string "identifier", null: false
+    t.string "name"
+    t.text "mime_types", default: [], array: true
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["identifier"], name: "index_fs_form_attachment_groups_on_identifier", unique: true
+  end
+
+  create_table "fs_form_attachments", force: :cascade do |t|
+    t.integer "min_occurrences", default: 0, null: false
+    t.integer "max_occurrences", default: 99, null: false
+    t.bigint "fs_form_id", null: false
+    t.bigint "fs_form_attachment_group_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["fs_form_attachment_group_id"], name: "index_fs_form_attachments_on_fs_form_attachment_group_id"
+    t.index ["fs_form_id"], name: "index_fs_form_attachments_on_fs_form_id"
   end
 
   create_table "fs_form_related_documents", force: :cascade do |t|
@@ -255,6 +287,7 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "submission_type_identifier"
+    t.boolean "pdf_supported", default: false, null: false
   end
 
   create_table "good_job_batches", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -270,6 +303,22 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.datetime "enqueued_at"
     t.datetime "discarded_at"
     t.datetime "finished_at"
+    t.datetime "jobs_finished_at"
+    t.index ["created_at", "id"], name: "index_good_job_batches_on_created_at_and_id", order: :desc
+    t.index ["finished_at"], name: "index_good_job_batches_on_finished_at", where: "(finished_at IS NOT NULL)"
+  end
+
+  create_table "good_job_concurrency_claims", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.uuid "job_id", null: false
+    t.uuid "locked_by_id"
+    t.integer "state", limit: 2, null: false
+    t.text "key", null: false
+    t.index ["job_id"], name: "index_good_job_concurrency_claims_on_job_id"
+    t.index ["key", "job_id"], name: "index_good_job_concurrency_claims_on_key_and_job_id", unique: true
+    t.index ["key", "state", "created_at"], name: "index_good_job_concurrency_claims_for_promotion"
+    t.index ["locked_by_id"], name: "index_good_job_concurrency_claims_on_locked_by_id", where: "(locked_by_id IS NOT NULL)"
   end
 
   create_table "good_job_executions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -285,8 +334,11 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.integer "error_event", limit: 2
     t.text "error_backtrace", array: true
     t.uuid "process_id"
+    t.interval "duration"
     t.index ["active_job_id", "created_at"], name: "index_good_job_executions_on_active_job_id_and_created_at"
+    t.index ["created_at"], name: "index_good_job_executions_on_created_at"
     t.index ["process_id", "created_at"], name: "index_good_job_executions_on_process_id_and_created_at"
+    t.index ["scheduled_at"], name: "index_good_job_executions_on_scheduled_at"
   end
 
   create_table "good_job_processes", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -328,19 +380,32 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.text "labels", array: true
     t.uuid "locked_by_id"
     t.datetime "locked_at"
+    t.integer "lock_type", limit: 2
     t.index ["active_job_id", "created_at"], name: "index_good_jobs_on_active_job_id_and_created_at"
     t.index ["batch_callback_id"], name: "index_good_jobs_on_batch_callback_id", where: "(batch_callback_id IS NOT NULL)"
+    t.index ["batch_callback_id"], name: "index_good_jobs_on_batch_callback_id_unfinished", where: "((batch_callback_id IS NOT NULL) AND (finished_at IS NULL))"
     t.index ["batch_id"], name: "index_good_jobs_on_batch_id", where: "(batch_id IS NOT NULL)"
+    t.index ["batch_id"], name: "index_good_jobs_on_batch_id_unfinished", where: "((batch_id IS NOT NULL) AND (finished_at IS NULL))"
+    t.index ["concurrency_key", "created_at"], name: "index_good_jobs_on_concurrency_key_and_created_at"
     t.index ["concurrency_key"], name: "index_good_jobs_on_concurrency_key_when_unfinished", where: "(finished_at IS NULL)"
+    t.index ["created_at"], name: "index_good_jobs_on_created_at"
     t.index ["cron_key", "created_at"], name: "index_good_jobs_on_cron_key_and_created_at_cond", where: "(cron_key IS NOT NULL)"
-    t.index ["cron_key", "cron_at"], name: "index_good_jobs_on_cron_key_and_cron_at_cond", unique: true, where: "(cron_key IS NOT NULL)"
-    t.index ["finished_at"], name: "index_good_jobs_jobs_on_finished_at", where: "((retried_good_job_id IS NULL) AND (finished_at IS NOT NULL))"
+    t.index ["cron_key", "cron_at"], name: "index_good_jobs_on_cron_key_and_cron_at_cond", unique: true, order: { cron_at: "DESC NULLS LAST" }, where: "(cron_key IS NOT NULL)"
+    t.index ["finished_at"], name: "index_good_jobs_jobs_on_finished_at_only", where: "(finished_at IS NOT NULL)"
+    t.index ["finished_at"], name: "index_good_jobs_on_discarded", order: :desc, where: "((finished_at IS NOT NULL) AND (error IS NOT NULL))"
+    t.index ["id"], name: "index_good_jobs_on_unfinished_or_errored", where: "((finished_at IS NULL) OR (error IS NOT NULL))"
+    t.index ["job_class", "finished_at"], name: "index_good_jobs_on_discarded_job_class", where: "((finished_at IS NOT NULL) AND (error IS NOT NULL))"
+    t.index ["job_class"], name: "index_good_jobs_on_job_class"
     t.index ["labels"], name: "index_good_jobs_on_labels", where: "(labels IS NOT NULL)", using: :gin
     t.index ["locked_by_id"], name: "index_good_jobs_on_locked_by_id", where: "(locked_by_id IS NOT NULL)"
     t.index ["priority", "created_at"], name: "index_good_job_jobs_for_candidate_lookup", where: "(finished_at IS NULL)"
-    t.index ["priority", "created_at"], name: "index_good_jobs_jobs_on_priority_created_at_when_unfinished", order: { priority: "DESC NULLS LAST" }, where: "(finished_at IS NULL)"
-    t.index ["priority", "scheduled_at"], name: "index_good_jobs_on_priority_scheduled_at_unfinished_unlocked", where: "((finished_at IS NULL) AND (locked_by_id IS NULL))"
-    t.index ["queue_name", "scheduled_at"], name: "index_good_jobs_on_queue_name_and_scheduled_at", where: "(finished_at IS NULL)"
+    t.index ["priority", "scheduled_at", "id"], name: "index_good_jobs_for_candidate_dequeue_unlocked", where: "((finished_at IS NULL) AND (locked_by_id IS NULL))"
+    t.index ["priority", "scheduled_at", "id"], name: "index_good_jobs_on_priority_scheduled_at_unfinished", where: "(finished_at IS NULL)"
+    t.index ["queue_name", "priority", "created_at"], name: "index_good_jobs_dequeue_by_queue", where: "((finished_at IS NULL) AND (locked_by_id IS NULL))"
+    t.index ["queue_name", "priority", "scheduled_at"], name: "index_good_jobs_dequeue_by_queue_scheduled_at", where: "((finished_at IS NULL) AND (locked_by_id IS NULL))"
+    t.index ["queue_name", "scheduled_at", "id"], name: "index_good_jobs_on_queue_name_priority_scheduled_at_unfinished", where: "(finished_at IS NULL)"
+    t.index ["queue_name"], name: "index_good_jobs_on_queue_name"
+    t.index ["scheduled_at", "queue_name"], name: "index_good_jobs_on_scheduled_at_and_queue_name"
     t.index ["scheduled_at"], name: "index_good_jobs_on_scheduled_at", where: "(finished_at IS NULL)"
   end
 
@@ -389,7 +454,19 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "type", null: false
+    t.boolean "all_boxes_permission", default: false, null: false
+    t.boolean "can_manage_access_tags", default: false, null: false
     t.index ["tenant_id"], name: "index_groups_on_tenant_id"
+  end
+
+  create_table "identities", force: :cascade do |t|
+    t.string "email", null: false
+    t.string "password_digest", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["email"], name: "index_identities_on_email", unique: true
+    t.index ["user_id"], name: "index_identities_on_user_id"
   end
 
   create_table "message_drafts_imports", force: :cascade do |t|
@@ -421,6 +498,7 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.boolean "visualizable"
     t.uuid "uuid"
     t.string "description"
+    t.string "identifier"
     t.index ["message_id"], name: "index_message_objects_on_message_id"
   end
 
@@ -516,9 +594,10 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.bigint "author_id"
     t.boolean "collapsed", default: false, null: false
     t.boolean "outbox", default: false, null: false
-    t.index "((metadata ->> 'fs_message_id'::text))", name: "index_messages_on_metadata_fs_message_id", using: :hash
     t.jsonb "export_metadata", default: {}, null: false
+    t.index "((metadata ->> 'fs_message_id'::text))", name: "index_messages_on_metadata_fs_message_id", using: :hash
     t.index ["author_id"], name: "index_messages_on_author_id"
+    t.index ["delivered_at"], name: "index_messages_on_delivered_at"
     t.index ["import_id"], name: "index_messages_on_import_id"
     t.index ["message_thread_id"], name: "index_messages_on_message_thread_id"
     t.unique_constraint ["uuid", "message_thread_id"], deferrable: :deferred
@@ -575,6 +654,7 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.index "((((to_tsvector('simple'::regconfig, COALESCE(title, ''::text)) || to_tsvector('simple'::regconfig, COALESCE(content, ''::text))) || to_tsvector('simple'::regconfig, COALESCE((note)::text, ''::text))) || to_tsvector('simple'::regconfig, COALESCE(tag_names, ''::text))))", name: "idx_searchable_message_threads_fulltext", using: :gin
     t.index ["id", "box_id", "last_message_delivered_at"], name: "idx_on_id_box_id_last_message_delivered_at_5a4090c55e", unique: true
     t.index ["message_thread_id"], name: "index_searchable_message_threads_on_message_thread_id", unique: true
+    t.index ["tenant_id"], name: "index_searchable_message_threads_on_tenant_id"
   end
 
   create_table "stats_message_submission_requests", force: :cascade do |t|
@@ -630,6 +710,11 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
     t.string "feature_flags", default: [], array: true
     t.string "api_token_public_key"
     t.jsonb "settings", default: {}, null: false
+    t.string "signature_request_mode", default: "signer_group", null: false
+    t.string "contact_email"
+    t.string "ico", limit: 8
+    t.integer "outbox_messages_limit"
+    t.datetime "active_until"
   end
 
   create_table "upvs_form_related_documents", force: :cascade do |t|
@@ -664,16 +749,17 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
 
   create_table "users", force: :cascade do |t|
     t.bigint "tenant_id"
-    t.string "email", null: false
+    t.string "email"
     t.string "name", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "saml_identifier"
     t.datetime "notifications_last_opened_at"
     t.datetime "notifications_reset_at"
-    t.string "password_digest"
     t.boolean "notifications_opened", default: false, null: false
+    t.boolean "is_site_admin", default: false, null: false
     t.index "tenant_id, lower((email)::text)", name: "index_users_on_tenant_id_and_lowercase_email", unique: true
+    t.check_constraint "email IS NOT NULL OR saml_identifier IS NOT NULL", name: "email_or_saml_identifier_required"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
@@ -690,6 +776,8 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
   add_foreign_key "automation_rules", "tenants"
   add_foreign_key "automation_rules", "users"
   add_foreign_key "automation_webhooks", "tenants", on_delete: :cascade
+  add_foreign_key "box_groups", "boxes"
+  add_foreign_key "box_groups", "groups"
   add_foreign_key "boxes", "tenants"
   add_foreign_key "boxes_api_connections", "api_connections"
   add_foreign_key "boxes_api_connections", "boxes"
@@ -698,14 +786,17 @@ ActiveRecord::Schema[7.1].define(version: 2025_11_07_084951) do
   add_foreign_key "filter_subscriptions", "tenants"
   add_foreign_key "filter_subscriptions", "users"
   add_foreign_key "filters", "tenants", on_delete: :cascade
-  add_foreign_key "filters", "users", column: "author_id", on_delete: :cascade
+  add_foreign_key "filters", "users", column: "author_id", on_delete: :nullify
   add_foreign_key "folders", "boxes"
+  add_foreign_key "fs_form_attachments", "fs_form_attachment_groups"
+  add_foreign_key "fs_form_attachments", "fs_forms"
   add_foreign_key "fs_form_related_documents", "fs_forms"
   add_foreign_key "govbox_folders", "govbox_folders", column: "parent_folder_id"
   add_foreign_key "govbox_messages", "govbox_folders", column: "folder_id"
   add_foreign_key "group_memberships", "groups"
   add_foreign_key "group_memberships", "users"
   add_foreign_key "groups", "tenants"
+  add_foreign_key "identities", "users"
   add_foreign_key "message_drafts_imports", "boxes"
   add_foreign_key "message_object_data", "message_objects"
   add_foreign_key "message_objects", "messages"

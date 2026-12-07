@@ -5,7 +5,7 @@
 tenant = Tenant.find_or_create_by!(name: 'Dummy Tenant')
 
 ENV['SITE_ADMIN_EMAILS'].to_s.split(',').each.with_index(1) do |email, i|
-  tenant.users.find_or_create_by!(email: email, name: "Site ADMIN User #{i}").tap do |user|
+  tenant.users.find_or_create_by!(email: email, name: "Site ADMIN User #{i}", is_site_admin: true).tap do |user|
     user.groups << tenant.admin_group unless user.groups.include?(tenant.admin_group)
     user.save!
   end
@@ -16,7 +16,8 @@ tenant.boxes.find_or_create_by(name: "Dev box", uri: "ico://sk/83300252", short_
   upvs_box.api_connections << api_connection
   upvs_box.save
 end
-nases_tag = tenant.tags.find_or_create_by!(type: 'SimpleTag', name: 'NASES', owner_id: tenant.users.first.id)
+tenant.enable_feature(:upvs, force: true)
+nases_tag = tenant.tags.find_or_create_by!(type: 'SimpleTag', name: 'NASES', owner_id: tenant.users.first&.id)
 
 if tenant.users.first
   rule = tenant.automation_rules.create!(name: 'NASES Tag Sender Rule', user: tenant.users.first, trigger_event: :message_created)

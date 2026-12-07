@@ -31,11 +31,11 @@ module MessageThreads
       def update
         authorize @export
 
-        if @export.update(export_params)
+        if @export.update_settings(export_params[:settings] || {})
           redirect_to edit_message_threads_bulk_export_path(@export), notice: t("exports.flash.updated")
         else
           load_export_context
-          render :edit, status: :unprocessable_entity
+          render :edit, status: :unprocessable_content
         end
       end
 
@@ -43,9 +43,9 @@ module MessageThreads
         authorize @export
 
         if params[:export].present?
-          unless @export.update(export_params)
+          unless @export.update_settings(export_params[:settings] || {})
             load_export_context
-            return render :edit, status: :unprocessable_entity
+            return render :edit, status: :unprocessable_content
           end
         end
 
@@ -68,15 +68,12 @@ module MessageThreads
       end
 
       def load_export_context
-        @message_threads = message_thread_policy_scope.where(id: @export.message_thread_ids).includes(:messages)
-        @message_forms = @message_threads.map do |thread|
-          thread.metadata&.dig('fs_form_id')
-        end.then do |ids|
-          Fs::Form.where(id: ids).pluck(:slug).uniq
-        end
+        @message_threads = message_thread_policy_scope.where(id: @export.message_thread_ids).includes(:messages, :box)
+        @message_forms = @message_threads.filter_map { |thread| thread.box.export_form(thread)&.slug }.uniq
         @message_types = @message_threads.flat_map do |thread|
           thread.messages.map(&:message_type)
         end.uniq.compact
+        @export_filepaths = ExportJob.new.preview_filepaths(@export, message_threads: @message_threads)
       end
     end
   end

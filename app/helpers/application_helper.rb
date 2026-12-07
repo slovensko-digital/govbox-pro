@@ -31,6 +31,12 @@ module ApplicationHelper
       "folder"
     when Notifications::ExportFinished
       "folder-arrow-down"
+    when Notifications::ExportFailed
+      "exclamation-triangle"
     end
+  end
+
+  def sort_tags(tags)
+    tags.sort_by(&:name).sort_by { |i| i.type.in?(%w[ValidationWarningTag ValidationErrorTag ProblemTag SubmissionErrorTag UnprocessableTag]) ? 1 : 0 }
   end
 end

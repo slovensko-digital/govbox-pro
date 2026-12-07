@@ -2,13 +2,16 @@ module Fs
   class SyncBoxJob < ApplicationJob
     include GoodJob::ActiveJobExtensions::Concurrency
 
-    good_job_control_concurrency_with(
+    good_job_concurrency_rule(
+      label: "Fs::SyncBoxJob",
+      apply_label: true,
       perform_limit: 2
     )
 
     def perform(box, api_connection:, from: Date.yesterday, to: Date.tomorrow, fs_client: FsEnvironment.fs_client, batch_size: 25)
       raise unless box.is_a?(Fs::Box)
       return unless box.syncable?
+      return unless box.active?
 
       fs_api = fs_client.api(api_connection: api_connection, box: box)
 
@@ -24,7 +27,7 @@ module Fs
 
           next unless related_outbox_message
 
-          ::Fs::DownloadReceivedMessageJob.perform_later(received_message['message_id'], box: box)
+          ::Fs::DownloadReceivedMessageJob.perform_later(received_message['message_id'], box: box, api_connection: api_connection)
         end
 
         break if received_messages['messages'].size < batch_size

@@ -9,6 +9,7 @@ ssd_admins:
   name: admins
   type: AdminGroup
   tenant: ssd
+  can_manage_access_tags: true
 
 ssd_basic_user:
   name: Basic user
@@ -49,11 +50,24 @@ solver_admin:
   name: admins
   type: AdminGroup
   tenant: solver
+  can_manage_access_tags: true
 
 solver_other_user:
   name: Other user
   type: UserGroup
   tenant: solver
+
+google_admins:
+  name: admins
+  type: AdminGroup
+  tenant: google
+  can_manage_access_tags: true
+
+accountants_admins:
+  name: admins
+  type: AdminGroup
+  tenant: accountants
+  can_manage_access_tags: true
 
 accountants_basic_user:
   name: Basic user 2
@@ -63,4 +77,14 @@ accountants_basic_user:
 accountants_signers:
   name: Accountants signers
   type: SignerGroup
+  tenant: accountants
+
+accountants_user2_group:
+  name: Basic user 3
+  type: UserGroup
+  tenant: accountants
+
+accountants_user4_group:
+  name: Basic user 5
+  type: UserGroup
   tenant: accountants

@@ -35,6 +35,7 @@ class Tag < ApplicationRecord
   validates :name, uniqueness: { scope: :tenant_id, case_sensitive: true }
 
   scope :simple, -> { where(type: SimpleTag.to_s) }
+  scope :author, -> { where(type: AuthorTag.to_s) }
   scope :visible, -> { where(visible: true) }
   scope :signing_tags, -> { where(type: ["SignedTag", "SignedByTag", "SignatureRequestedTag", "SignatureRequestedFromTag"]) }
   scope :signed, -> { where(type: ["SignedTag", "SignedByTag", "SignedExternallyTag"]) }
@@ -42,6 +43,14 @@ class Tag < ApplicationRecord
   scope :signature_requesting, -> { where(type: "SignatureRequestedFromTag") }
   scope :signed_internally, -> { where(type: ["SignedTag", "SignedByTag"]) }
   scope :archived, -> { where(type: ArchivedTag.to_s) }
+  scope :without_access, -> {
+    where("NOT EXISTS (SELECT 1 FROM tag_groups WHERE tag_groups.tag_id = tags.id)")
+  }
+  scope :manageable_by, ->(user) {
+    return all if user.can_manage_access_tags?
+
+    without_access
+  }
 
   after_update_commit ->(tag) { EventBus.publish(:tag_renamed, tag) if previous_changes.key?("name") }
 
@@ -59,6 +68,10 @@ class Tag < ApplicationRecord
 
   def gives_access?
     tag_groups_count.positive?
+  end
+
+  def error?
+    false
   end
 
   def destroyable?

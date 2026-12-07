@@ -1,21 +1,40 @@
 class Api::MessagesController < Api::TenantController
+  before_action :check_messages_limit, only: :message_drafts
   before_action :load_box, only: :message_drafts
   before_action :check_message_type, only: :message_drafts
   before_action :check_tags, only: :message_drafts
+  before_action :set_message, only: [:show, :authorize_delivery_notification, :submit, :destroy]
 
   ALLOWED_MESSAGE_TYPES = %w[Upvs::MessageDraft Fs::MessageDraft]
 
   def show
-    @message = @tenant.messages.find(params[:id])
+  end
+
+  def authorize_delivery_notification
+    @message.transaction do
+      if Govbox::AuthorizeDeliveryNotificationAction.run(@message)
+        render status: :created
+      else
+        render_unprocessable_content("Message cannot be authorized for delivery")
+      end
+    end
+  end
+
+  def submit
+    @message.transaction do
+      if @message.submit
+        head :created
+      else
+        render_unprocessable_content(@message.not_submittable_errors.presence&.join(', ') || "Message cannot be submitted")
+      end
+    end
   end
 
   def destroy
-    @message = @tenant.messages.find(params[:id])
-
     if @message.destroyable? && @message.not_yet_submitted?
       @message.destroy
     else
-      render_unprocessable_entity("Message is not destroyable")
+      render_unprocessable_content("Message is not destroyable")
     end
   end
 
@@ -29,12 +48,17 @@ class Api::MessagesController < Api::TenantController
     ::Message.transaction do
       @message = permitted_message_draft_params[:type].classify.safe_constantize.load_from_params(permitted_message_draft_params, tenant: @tenant, box: @box)
 
-      render_unprocessable_entity(@message.errors.messages.values.join(', ')) and return unless @message.valid?
+      render_unprocessable_content(@message.errors.messages.values.join(', ')) and return unless @message.valid?
       render_conflict(@message.errors.messages.values.join(', ')) and return unless @message.valid?(:validate_uuid_uniqueness)
 
       @message.save
 
-      @message.create_message_objects_from_params(permitted_message_draft_params.fetch(:objects, []))
+      begin
+        @message.create_message_objects_from_params(permitted_message_draft_params.fetch(:objects, []))
+      rescue => e
+        @message.destroy
+        render_unprocessable_content(e.message) and return
+      end
       @message.assign_tags_from_params(permitted_message_draft_params.fetch(:tags, []))
 
       if @message.valid?(:validate_data)
@@ -42,7 +66,7 @@ class Api::MessagesController < Api::TenantController
         render json: { id:@message.id, thread_id: @message.message_thread_id }.to_json, status: :created
       else
         @message.destroy
-        render_unprocessable_entity(@message.errors.messages.values.join(', '))
+        render_unprocessable_content(@message.errors.messages.values.join(', '))
       end
     end
   end
@@ -77,6 +101,7 @@ class Api::MessagesController < Api::TenantController
         :sktalk_class
       ],
       objects: [
+        :identifier,
         :name,
         :description,
         :is_signed,
@@ -90,6 +115,10 @@ class Api::MessagesController < Api::TenantController
     )
   end
 
+  def check_messages_limit
+    render_forbidden_no_key(message: "Limit of #{@tenant.outbox_messages_limit} messages exceeded") if @tenant.outbox_messages_limit_exceeded?
+  end
+
   def check_message_type
     render_bad_request(ActionController::BadRequest.new("Disallowed message type: #{params[:type]}")) unless params[:type].in?(ALLOWED_MESSAGE_TYPES)
   end
@@ -99,14 +128,14 @@ class Api::MessagesController < Api::TenantController
     tag_names.each do |tag_name|
       @tenant.tags.find_by!(name: tag_name)
     rescue ActiveRecord::RecordNotFound
-      render_unprocessable_entity("Tag with name #{tag_name} does not exist") and return
+      render_unprocessable_content("Tag with name #{tag_name} does not exist") and return
     end
 
     message_object_tag_names = permitted_message_draft_params.fetch(:objects, []).pluck('tags').compact.flatten
     message_object_tag_names.each do |tag_name|
       @tenant.user_signature_tags.find_by!(name: tag_name)
     rescue ActiveRecord::RecordNotFound
-      render_unprocessable_entity("Signature tag with name #{tag_name} does not exist") and return
+      render_unprocessable_content("Signature tag with name #{tag_name} does not exist") and return
     end
   end
 
@@ -114,15 +143,23 @@ class Api::MessagesController < Api::TenantController
     @box = @tenant.boxes.find_by(uri: permitted_message_draft_params[:metadata]&.dig('sender_uri'))
   end
 
+  def set_message
+    @message = @tenant.messages.find(params[:id])
+  end
+
+  rescue_from NotImplementedError do
+    render_unprocessable_content('Message cannot be submitted')
+  end
+
   rescue_from MessageDraft::InvalidSenderError do
-    render_unprocessable_entity('Invalid sender')
+    render_unprocessable_content('Invalid sender')
   end
 
   rescue_from MessageDraft::MissingFormObjectError do
-    render_unprocessable_entity('Message has to contain exactly one form object')
+    render_unprocessable_content('Message has to contain exactly one form object')
   end
 
   rescue_from MessageDraft::UnknownFormError do
-    render_unprocessable_entity('Unknown form')
+    render_unprocessable_content('Unknown form')
   end
 end

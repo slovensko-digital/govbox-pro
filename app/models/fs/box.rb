@@ -3,6 +3,7 @@
 # Table name: boxes
 #
 #  id          :bigint           not null, primary key
+#  active      :boolean          default(TRUE), not null
 #  color       :enum
 #  export_name :string           not null
 #  name        :string           not null
@@ -39,13 +40,28 @@ class Fs::Box < Box
   end
 
   def sync
-    boxes_api_connections.group_by { |boxes_api_connection| boxes_api_connection.settings_delegate_id }.each do |settings_delegate_id, boxes_api_connections|
+    return unless active?
+
+    boxes_api_connections.active.group_by { |boxes_api_connection| boxes_api_connection.settings_delegate_id }.each do |settings_delegate_id, boxes_api_connections|
       ::Fs::SyncBoxJob.set(job_context: :asap).perform_later(self, api_connection: boxes_api_connections.first.api_connection)
     end
   end
 
   def single_recipient?
     true
+  end
+
+  def export_form(thread)
+    Fs::Form.find_by(id: thread.metadata&.dig("fs_form_id"))
+  end
+
+  def prepare_html_visualization_for_display(message)
+    if message.draft? || message.outbox?
+      # FS forms hide these with their own JavaScript, which never runs in the visualization iframe.
+      "<style>noscript, #buttonsPlaceholder, #statusDialog { display: none; }</style>#{message.html_visualization}"
+    else
+      message.html_visualization
+    end
   end
 
   store_accessor :settings, :dic, prefix: true

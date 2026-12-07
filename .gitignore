@@ -36,9 +36,6 @@
 /public/packs
 /public/packs-test
 /node_modules
-/yarn-error.log
-yarn-debug.log*
-.yarn-integrity
 
 .env.local
 .env.test.local
@@ -50,3 +47,4 @@ yarn-debug.log*
 
 coverage
 
+govbox_dev_api_token.*.pem

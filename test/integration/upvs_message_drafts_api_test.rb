@@ -216,6 +216,47 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
     assert_equal Message.count, @before_request_messages_count
   end
 
+  test 'does not create message if tenant messages limit exceeded' do
+    @tenant.update(outbox_messages_limit: @tenant.messages.outbox.count)
+
+    message_params = {
+      type: 'Upvs::MessageDraft',
+      title: 'Všeobecná agenda',
+      uuid: SecureRandom.uuid,
+      metadata: {
+        posp_id: 'App.GeneralAgenda',
+        posp_version: '1.9',
+        message_type: 'App.GeneralAgenda',
+        correlation_id: SecureRandom.uuid,
+        sender_uri: 'SSDMainURI',
+        recipient_uri: 'ico://sk/12345678',
+      },
+      objects: [
+        {
+          name: 'Form.xml',
+          is_signed: false,
+          to_be_signed: true,
+          mimetype: 'application/x-eform-xml',
+          object_type: 'FORM',
+          content: Base64.encode64('<?xml version="1.0" encoding="utf-8"?>
+<GeneralAgenda xmlns="http://schemas.gov.sk/form/App.GeneralAgenda/1.9" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <subject>Všeobecný predmet</subject>
+  <text>Všeobecný text</text>
+</GeneralAgenda>')
+        }
+      ]
+    }
+
+    post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
+
+    assert_response :forbidden
+
+    json_response = JSON.parse(response.body)
+    assert_equal "Limit of #{@tenant.outbox_messages_limit} messages exceeded", json_response['message']
+
+    assert_equal Message.count, @before_request_messages_count
+  end
+
   test 'does not create message unless unique UUID in the box' do
     message_params = {
       type: 'Upvs::MessageDraft',
@@ -285,7 +326,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal "Title can't be blank", json_response['message']
@@ -324,7 +365,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Invalid sender', json_response['message']
@@ -363,7 +404,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Invalid sender', json_response['message']
@@ -402,7 +443,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Recipient does not accept the form type', json_response['message']
@@ -488,7 +529,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Recipient does not accept the form type', json_response['message']
@@ -526,7 +567,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Recipient does not accept the form type', json_response['message']
@@ -565,7 +606,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }) , as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Form XSD validation failed', json_response['message']
@@ -605,7 +646,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Form XSD validation failed', json_response['message']
@@ -643,7 +684,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
 
@@ -682,7 +723,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal "Correlation ID can't be blank", json_response['message']
@@ -720,7 +761,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal "No recipient URI", json_response['message']
@@ -758,7 +799,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal "No message type", json_response['message']
@@ -798,7 +839,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal "Reference ID must be UUID", json_response['message']
@@ -825,7 +866,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Message contains no objects', json_response['message']
@@ -859,7 +900,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Message has to contain exactly one form object', json_response['message']
@@ -905,7 +946,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Message has to contain exactly one form object', json_response['message']
@@ -1116,7 +1157,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal "Objects is not valid, Name can't be blank", json_response['message']
@@ -1162,10 +1203,10 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
-    assert json_response['message'].start_with? 'Objects is not valid, MimeType of Attachment.txt object is disallowed, allowed mimetypes:'
+    assert json_response['message'].start_with? 'Objects is not valid, MimeType of Attachment.txt object is disallowed, allowed MimeTypes:'
 
     assert_equal Message.count, @before_request_messages_count
   end
@@ -1202,7 +1243,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Tag with name Special does not exist', json_response['message']
@@ -1243,7 +1284,7 @@ class UpvsMessageDraftsApiTest < ActionDispatch::IntegrationTest
 
     post '/api/messages/message_drafts', params: message_params.merge({ token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = JSON.parse(response.body)
     assert_equal 'Signature tag with name Podpisane does not exist', json_response['message']

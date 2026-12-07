@@ -7,13 +7,12 @@ class Govbox::SubmitMessageDraftJob < ApplicationJob
 
   include GoodJob::ActiveJobExtensions::Concurrency
 
-  good_job_control_concurrency_with(
-    # Maximum number of unfinished jobs to allow with the concurrency key
-    # Can be an Integer or Lambda/Proc that is invoked in the context of the job
-    total_limit: 1,
-
-    key: -> { "Govbox::SubmitMessageDraftJob-#{arguments.first.try(:id)}" }
+  good_job_concurrency_rule(
+    label: -> { "Govbox::SubmitMessageDraftJob-#{arguments.first.try(:id)}" },
+    apply_label: true,
+    total_limit: 1
   )
+  good_job_concurrency_rule(label: "govbox-api-submit", apply_label: true, perform_limit: 1)
 
   retry_on TemporarySubmissionError, wait: 2.minutes, attempts: 5
 
@@ -54,6 +53,7 @@ class Govbox::SubmitMessageDraftJob < ApplicationJob
 
     if success
       message_draft.remove_cascading_tag(message_draft.tenant.submission_error_tag)
+      message_draft.remove_cascading_tag(message_draft.tenant.problem_tag)
       message_draft.submitted!
       Govbox::SyncBoxJob.set(wait: 3.minutes).perform_later(box) unless bulk_submit
     else
@@ -84,6 +84,7 @@ class Govbox::SubmitMessageDraftJob < ApplicationJob
   def handle_submit_fail(message_draft, response_status, response_body)
     # TODO notification
     message_draft.add_cascading_tag(message_draft.tenant.submission_error_tag)
+    message_draft.add_cascading_tag(message_draft.tenant.problem_tag)
 
     case response_status
     when 408, 503

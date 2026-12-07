@@ -1,6 +1,8 @@
 require "application_system_test_case"
+require "helpers/good_job_helper"
 
 class MessageDraftsTest < ApplicationSystemTestCase
+  include GoodJobHelper
   setup do
     Searchable::MessageThread.reindex_all
 
@@ -16,9 +18,6 @@ class MessageDraftsTest < ApplicationSystemTestCase
     silence_warnings do
       MessageThreadCollection.const_set("PER_PAGE", @old_value)
     end
-  end
-
-  test "user can create message draft as reply on replyable message" do
   end
 
   test "templated message draft content is searchable" do
@@ -55,6 +54,32 @@ class MessageDraftsTest < ApplicationSystemTestCase
 
     refute_selector(thread_in_listing_selector(thread_general))
     refute_selector(thread_in_listing_selector(thread_issue))
+  end
+
+  test "adding attachments is disabled unless FS form allows it" do
+    sign_in_as(:accountants_basic)
+
+    message_draft = messages(:fs_accountants_draft)
+    message_thread = message_draft.thread
+
+    visit message_thread_path(message_thread)
+
+    within("#attachments_fs_message_draft_#{message_draft.id}", visible: :all) do
+      assert_no_text "Pridať prílohu"
+    end
+  end
+
+  test "adding attachments is enabled if FS form allows it" do
+    sign_in_as(:accountants_basic)
+
+    message_draft = messages(:fs_accountants_dp_fo_b_draft)
+    message_thread = message_draft.thread
+
+    visit message_thread_path(message_thread)
+
+    within("#attachments_fs_message_draft_#{message_draft.id}", visible: :all) do
+      assert_text "Pridať prílohu"
+    end
   end
 
   test "message is not submitted and flash message is shown when user tries to send message without requested signatures present" do

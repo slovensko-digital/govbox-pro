@@ -14,7 +14,7 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
       "subject" => "1122334455",
       "form_identifier" => "3055_781"
     },
-    [file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml").read]
+                  [file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml").read]
 
     FsEnvironment.fs_client.stub :api, fs_api do
       assert_enqueued_with(job: Fs::ValidateMessageDraftJob) do
@@ -31,7 +31,7 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
       "subject" => "1122334455          ",
       "form_identifier" => "795_777"
     },
-    [file_fixture("fs/Accountants_main_FS_prehlad_0924.xml").read]
+                  [file_fixture("fs/Accountants_main_FS_prehlad_0924.xml").read]
 
     FsEnvironment.fs_client.stub :api, fs_api do
       Fs::MessageDraft.create_and_validate_with_fs_form(form_files: [fixture_file_upload("fs/Accountants_main_FS_prehlad_0924.xml", "application/xml")], author: author)
@@ -41,18 +41,99 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     assert message_draft.thread.box.eql?(boxes(:fs_accountants))
   end
 
+  test "create_and_validate_with_fs_form method adds period tag to thread" do
+    author = users(:accountants_basic)
+
+    fs_api = Minitest::Mock.new
+    fs_api.expect :parse_form, {
+      "subject" => "1122334455",
+      "form_identifier" => "795_777",
+      "period" => {
+        "pretty" => "092024"
+      }
+    },
+                  [file_fixture("fs/Accountants_main_FS_prehlad_0924.xml").read]
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      Fs::MessageDraft.create_and_validate_with_fs_form(form_files: [fixture_file_upload("fs/Accountants_main_FS_prehlad_0924.xml", "application/xml")], author: author)
+    end
+
+    message_draft = Fs::MessageDraft.last
+    assert_equal message_draft.thread.tags.find_by(name: "092024").present?, true
+  end
+
+  test "create_and_validate_with_fs_form method does not add period tag to thread if it is off for the tenant" do
+    author = users(:accountants_basic)
+    tenant = tenants(:accountants)
+    tenant.settings["assign_period_tag_to_thread"] = false
+    tenant.save
+
+    fs_api = Minitest::Mock.new
+    fs_api.expect :parse_form, {
+      "subject" => "1122334455",
+      "form_identifier" => "795_777",
+      "period" => {
+        "pretty" => "092024"
+      }
+    },
+                  [file_fixture("fs/Accountants_main_FS_prehlad_0924.xml").read]
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      Fs::MessageDraft.create_and_validate_with_fs_form(form_files: [fixture_file_upload("fs/Accountants_main_FS_prehlad_0924.xml", "application/xml")], author: author)
+    end
+
+    message_draft = Fs::MessageDraft.last
+    assert_equal message_draft.thread.tags.find_by(name: "092024").present?, false
+  end
+
+  test "create_and_validate_with_fs_form method removes empty xmlns attributes from XML if fs_hotfixes feature is enabled" do
+    author = users(:accountants_basic)
+    author.tenant.enable_feature(:fs_hotfixes, force: true)
+
+    original_content = file_fixture("fs/Accountants_main_FS_prehlad_0924.xml").read
+    content_with_empty_xmlns = original_content.sub("<dokument", '<dokument xmlns=""').gsub("<hlavicka>", '<hlavicka xmlns="">')
+    form_file = Rack::Test::UploadedFile.new(StringIO.new(content_with_empty_xmlns), "application/xml", original_filename: "podanie.xml")
+
+    fs_api = Minitest::Mock.new
+    fs_api.expect :parse_form, { "subject" => "1122334455", "form_identifier" => "795_777" }, [original_content]
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      Fs::MessageDraft.create_and_validate_with_fs_form(form_files: [form_file], author: author)
+    end
+
+    assert_mock fs_api
+    assert_equal original_content.b, Fs::MessageDraft.last.form_object.message_object_datum.blob
+  end
+
+  test "create_and_validate_with_fs_form method keeps empty xmlns attributes in XML if fs_hotfixes feature is disabled" do
+    author = users(:accountants_basic)
+
+    content_with_empty_xmlns = file_fixture("fs/Accountants_main_FS_prehlad_0924.xml").read.sub("<dokument", '<dokument xmlns=""')
+    form_file = Rack::Test::UploadedFile.new(StringIO.new(content_with_empty_xmlns), "application/xml", original_filename: "podanie.xml")
+
+    fs_api = Minitest::Mock.new
+    fs_api.expect :parse_form, { "subject" => "1122334455", "form_identifier" => "795_777" }, [content_with_empty_xmlns]
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      Fs::MessageDraft.create_and_validate_with_fs_form(form_files: [form_file], author: author)
+    end
+
+    assert_mock fs_api
+    assert_equal content_with_empty_xmlns.b, Fs::MessageDraft.last.form_object.message_object_datum.blob
+  end
+
   test "create_and_validate_with_fs_form method does not raise if XML does not match any FS form" do
     author = users(:accountants_basic)
 
     fs_api_handler = Minitest::Mock.new
-    fs_api_handler.expect :public_send, OpenStruct.new(status: 404, headers: nil, body: "null"), [:post, 'https://fsapi.test/api/v1/forms/parse', {:content=> Base64.strict_encode64(file_fixture("fs/random_xml.xml").read) }]
+    fs_api_handler.expect :public_send, OpenStruct.new(status: 404, headers: nil, body: "null"), [:post, 'https://fsapi.test/api/v1/forms/parse', { content: Base64.strict_encode64(file_fixture("fs/random_xml.xml").read) }]
 
     fs_api_handler_options = Minitest::Mock.new
     fs_api_handler.expect :options, fs_api_handler_options, []
-    fs_api_handler_options.expect :timeout=, nil, [900000]
+    fs_api_handler_options.expect :timeout=, nil, [900_000]
 
     assert_nothing_raised do
-      FsEnvironment.fs_client.stub :api, Fs::Api.new(ENV.fetch('FS_API_URL'), handler: fs_api_handler ) do
+      FsEnvironment.fs_client.stub :api, Fs::Api.new(ENV.fetch('FS_API_URL'), handler: fs_api_handler) do
         Fs::MessageDraft.create_and_validate_with_fs_form(form_files: [fixture_file_upload("fs/random_xml.xml", "application/xml")], author: author)
       end
     end
@@ -66,7 +147,7 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
       "subject" => "1122334455",
       "form_identifier" => "3055_781"
     },
-    [file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml").read]
+                  [file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml").read]
 
     skip("TODO EventBus fix")
 
@@ -89,5 +170,192 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     # remove callback
     EventBus.class_variable_get(:@@subscribers_map)[:message_thread_created].pop
     EventBus.class_variable_get(:@@subscribers_map)[:message_created].pop
+  end
+
+  test "validate_and_process marks message as invalid if there are validation errors" do
+    message_draft = messages(:fs_accountants_draft_uzmujv14)
+    message_draft.validate_and_process
+
+    assert_equal 'invalid', message_draft.metadata['status']
+    assert message_draft.thread.tags.include?(message_draft.tenant.validation_error_tag)
+    assert message_draft.thread.tags.include?(message_draft.tenant.problem_tag)
+    assert_includes message_draft.metadata['validation_errors']['internal_errors'], "Chýba požadovaná príloha pre UVPOD3_UA (minimum je 1)."
+  end
+
+  test "validate_and_process unassigns signature requested tags if there are validation errors" do
+    message_draft = messages(:fs_accountants_draft_uzmujv14)
+    signature_requested_tag = tags(:accountants_signers_signature_requested)
+    message_draft.thread.assign_tag(signature_requested_tag)
+    message_draft.form_object.assign_tag(signature_requested_tag)
+    message_draft.validate_and_process
+
+    assert_not message_draft.thread.tags.include?(signature_requested_tag)
+    assert_not message_draft.form_object.tags.include?(signature_requested_tag)
+  end
+
+  test "validate_and_process sets status to created if no errors or warnings" do
+    message_draft = messages(:fs_accountants_outbox)
+    message_draft.validate_and_process
+
+    assert_equal 'created', message_draft.metadata['status']
+    assert_not message_draft.metadata['validation_errors']['internal_errors'].any?
+  end
+
+  test "validate_and_process removes problem and validation error tags if no errors or warnings" do
+    message_draft = messages(:fs_accountants_outbox)
+    message_draft.thread.assign_tag(message_draft.tenant.problem_tag)
+    message_draft.validate_and_process
+
+    assert_not message_draft.thread.tags.include?(message_draft.tenant.validation_error_tag)
+    assert_not message_draft.thread.tags.include?(message_draft.tenant.problem_tag)
+  end
+
+  test "validate_and_process adds problem and validation warning tags if warnings exist" do
+    message_draft = messages(:fs_accountants_outbox)
+    message_draft.metadata['validation_errors']['warnings'] << "A warning"
+    message_draft.validate_and_process
+
+    assert_equal 'created', message_draft.metadata['status']
+    assert message_draft.thread.tags.include?(message_draft.tenant.validation_warning_tag)
+    assert message_draft.thread.tags.include?(message_draft.tenant.problem_tag)
+  end
+
+  test "validate_and_process requests signature if required and not signed" do
+    message_draft = messages(:fs_accountants_outbox)
+    message_draft.validate_and_process
+
+    assert_equal 'created', message_draft.metadata['status']
+    assert message_draft.form_object.tags.any? { |tag| tag.type == 'SignatureRequestedFromTag' }
+    assert message_draft.thread.tags.any? { |tag| tag.type == 'SignatureRequestedFromTag' }
+  end
+
+  test "signable_by_author? returns false if author is not a signer" do
+    author = users(:basic)
+    author.group_memberships.where(group: author.tenant.signer_group).destroy_all
+
+    box = boxes(:fs_accountants)
+    box.api_connections.destroy_all
+    box.api_connections << api_connections(:fs_api_connection1).tap { |c| c.update(owner: nil) }
+
+    message_draft = Fs::MessageDraft.new(author: author, thread: MessageThread.new(box: box))
+
+    assert_not message_draft.signable_by_author?
+  end
+
+  test "signable_by_author? returns true if single global api connection without owner exists" do
+    author = users(:accountants_basic)
+    author.groups << author.tenant.signer_group
+
+    box = boxes(:fs_accountants)
+    box.api_connections.destroy_all
+
+    box.api_connections << api_connections(:fs_api_connection1).tap { |c| c.update(owner: nil) }
+
+    message_draft = Fs::MessageDraft.new(author: author, thread: MessageThread.new(box: box))
+
+    assert message_draft.signable_by_author?
+  end
+
+  test "signable_by_author? returns true if author owns an api connection for the box" do
+    author = users(:accountants_basic)
+    author.groups << author.tenant.signer_group
+
+    box = boxes(:fs_accountants)
+    box.api_connections.destroy_all
+
+    box.api_connections << api_connections(:fs_api_connection1).tap { |c| c.update(owner: author) }
+
+    message_draft = Fs::MessageDraft.new(author: author, thread: MessageThread.new(box: box))
+
+    assert message_draft.signable_by_author?
+  end
+
+  test "signable_by_author? returns false if only colleagues own api connections" do
+    author = users(:accountants_basic)
+    colleague = users(:accountants_user2)
+    author.groups << author.tenant.signer_group
+
+    box = boxes(:fs_accountants)
+    box.api_connections.destroy_all
+
+    box.api_connections << api_connections(:fs_api_connection1).tap { |c| c.update(owner: colleague) }
+
+    message_draft = Fs::MessageDraft.new(author: author, thread: MessageThread.new(box: box))
+
+    assert_not message_draft.signable_by_author?
+  end
+
+  test "signable_by_author? returns true if author owns one of multiple connections on the box" do
+    author = users(:accountants_basic)
+    colleague = users(:accountants_user2)
+    author.groups << author.tenant.signer_group
+
+    box = boxes(:fs_accountants)
+    box.api_connections.destroy_all
+
+    box.api_connections << api_connections(:fs_api_connection1).tap { |c| c.update(owner: colleague) }
+    box.api_connections << api_connections(:fs_api_connection2).tap { |c| c.update(owner: author) }
+
+    message_draft = Fs::MessageDraft.new(author: author, thread: MessageThread.new(box: box))
+
+    assert message_draft.signable_by_author?
+  end
+
+  test "submittable? returns false for inactive box" do
+    message_draft = messages(:fs_accountants_draft)
+    message_draft.metadata["status"] = "created"
+    message_draft.box.update!(active: false)
+
+    message_draft.define_singleton_method(:form_object) { Struct.new(:content).new("payload") }
+
+    message_draft.stub :any_objects_with_requested_signature?, false do
+      message_draft.stub :valid?, true do
+        assert_not message_draft.submittable?
+      end
+    end
+  end
+
+  test "build_html_visualization uses HTML XSLT only if fs_html_visualization feature is enabled" do
+    message_draft = messages(:fs_accountants_draft_vp_danv24)
+    message_draft.form.related_documents.create!(document_type: "CLS_F_XSLT_HTML", language: "sk", data: <<~XSLT)
+      <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><html><body><img src="./logo.png"/><img src="https://example.com/logo.png"/><div id="html-visualization"><xsl:value-of select="//valObec"/></div></body></html></xsl:template>
+      </xsl:stylesheet>
+    XSLT
+
+    assert_no_match "html-visualization", message_draft.build_html_visualization
+
+    message_draft.tenant.enable_feature(:fs_html_visualization, force: true)
+
+    html_visualization = message_draft.build_html_visualization
+
+    assert_match '<div id="html-visualization">Obec</div>', html_visualization
+    assert_match %(<img src="#{ENV['FS_FORMS_STORAGE_API_URL']}/#{message_draft.form.slug}/1.0/Content/logo.png">), html_visualization
+    assert_match '<img src="https://example.com/logo.png">', html_visualization
+  end
+
+  test "build_html_visualization hides FS form parts that only work with JavaScript" do
+    message_draft = messages(:fs_accountants_draft_vp_danv24)
+    message_draft.tenant.enable_feature(:fs_html_visualization, force: true)
+    message_draft.form.related_documents.create!(document_type: "CLS_F_XSLT_HTML", language: "sk", data: <<~XSLT)
+      <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><html><body><noscript><p>Pre kompletnú funkčnosť aplikácie je potrebné povoliť JavaScript</p></noscript></body></html></xsl:template>
+      </xsl:stylesheet>
+    XSLT
+
+    assert_match "noscript, #buttonsPlaceholder, #statusDialog { display: none; }", message_draft.build_html_visualization
+  end
+
+  test "build_html_visualization uses TXT XSLT for large forms even if fs_html_visualization feature is enabled" do
+    message_draft = messages(:fs_accountants_draft_vp_danv24)
+    message_draft.tenant.enable_feature(:fs_html_visualization, force: true)
+    message_draft.form.related_documents.create!(document_type: "CLS_F_XSLT_HTML", language: "sk", data: <<~XSLT)
+      <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><html><body><div id="html-visualization"/></body></html></xsl:template>
+      </xsl:stylesheet>
+    XSLT
+    message_draft.form_object.message_object_datum.update_column(:blob, message_draft.form_object.content.sub("Text podania", "x" * 251.kilobytes))
+
+    assert_no_match "html-visualization", message_draft.reload.build_html_visualization
   end
 end
