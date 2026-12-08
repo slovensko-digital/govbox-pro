@@ -78,28 +78,21 @@ class Upvs::MessageDraft < MessageDraft
     Govbox::SubmitMessageDraftAction.run(self)
   end
 
-  def submittable?
-    super && !too_large?
-  end
-
-  def not_submittable_errors
-    super.tap do |errors|
-      errors << "Správa je príliš veľká, prílohy môžu mať spolu najviac 34 MB" if too_large?
-    end
-  end
-
   private
-
-  def too_large?
-    MessageObjectDatum.where(message_object_id: objects.select(:id)).sum(Arel.sql("OCTET_LENGTH(blob)")) > MAX_OBJECTS_SIZE
-  end
 
   def validate_data
     validate_uuid_uniqueness
     validate_metadata
     validate_allow_rules
     validate_objects
+    validate_objects_size
     validate_with_message_template
+  end
+
+  def validate_objects_size
+    objects_size = MessageObjectDatum.where(message_object_id: objects.select(:id)).sum(Arel.sql("OCTET_LENGTH(blob)"))
+
+    errors.add(:base, "Správa je príliš veľká, prílohy môžu mať spolu najviac 34 MB") if objects_size > MAX_OBJECTS_SIZE
   end
 
   def validate_metadata
