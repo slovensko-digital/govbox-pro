@@ -40,13 +40,13 @@ class FsAuthenticationFailedStickyNoteTest < ApplicationSystemTestCase
     save_screenshot "tmp/fs-auth-sticky-03-edit-connection-modal.png"
   end
 
-  test "other users see sticky note asking them to let their admin know" do
+  test "other users see sticky note asking them to contact their admin" do
     sign_in_as(:accountants_user2)
     @api_connection.mark_authentication_failed!
 
     visit message_threads_path
     assert_text "Prihlásenie na finančnú správu zlyhalo"
-    assert_text "môže zmeniť len administrátor vašej organizácie"
+    assert_text "Kontaktujte administrátora, aby skontroloval prihlasovacie údaje pre FS test prepojenie."
     assert_no_link "FS test prepojenie"
     save_screenshot "tmp/fs-auth-sticky-04-other-user.png"
   end

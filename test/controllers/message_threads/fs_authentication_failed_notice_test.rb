@@ -26,7 +26,7 @@ class MessageThreads::FsAuthenticationFailedNoticeTest < ActionController::TestC
     assert_includes @response.body, edit_admin_tenant_api_connections_fs_api_connection_path(@tenant, @api_connection)
   end
 
-  test "other users are asked to let their admin know" do
+  test "other users are asked to contact their admin" do
     sign_in_as(users(:accountants_user2))
     @api_connection.mark_authentication_failed!
 
@@ -34,7 +34,7 @@ class MessageThreads::FsAuthenticationFailedNoticeTest < ActionController::TestC
 
     assert_response :success
     assert_includes @response.body, "Prihlásenie na finančnú správu zlyhalo"
-    assert_includes @response.body, "môže zmeniť len administrátor vašej organizácie"
+    assert_includes @response.body, "Kontaktujte administrátora, aby skontroloval prihlasovacie údaje pre"
     assert_not_includes @response.body, edit_admin_tenant_api_connections_fs_api_connection_path(@tenant, @api_connection)
   end
 
