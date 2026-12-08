@@ -2,23 +2,17 @@ module Upvs
   class Api
     def request(method, path, *args)
       response = @handler.public_send(method, path, *args)
-      structure = response.body.empty? ? nil : parse_body(response)
+      structure = response.body.empty? ? nil : JSON.parse(response.body)
+    rescue JSON::ParserError
+      # a proxy in front of the API answers errors with an HTML page, callers check the status first
+      raise if response.status < 400
+
+      return [response.status, response.body]
     rescue StandardError => error
       raise Error.new(error.response) if error.respond_to?(:response) && error.response
       raise error
     else
       return [response.status, structure]
-    end
-
-    private
-
-    def parse_body(response)
-      JSON.parse(response.body)
-    rescue JSON::ParserError
-      # a proxy in front of the API answers errors with an HTML page, callers check the status first
-      raise if response.status < 400
-
-      response.body
     end
 
     class Namespace
