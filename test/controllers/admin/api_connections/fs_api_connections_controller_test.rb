@@ -110,6 +110,71 @@ class Admin::ApiConnections::FsApiConnectionsControllerTest < ActionController::
     assert_equal "saved-password", @api_connection.settings_password
   end
 
+  test "update with new credentials boxifies and clears the authentication failure" do
+    @api_connection.mark_authentication_failed!
+    fs_api = Minitest::Mock.new
+    fs_api.expect :get_subjects, []
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      patch :update, params: {
+        tenant_id: @tenant.id,
+        id: @api_connection.id,
+        fs_api_connection: {
+          settings_username: "new-login",
+          settings_password: "new-password"
+        }
+      }
+    end
+
+    assert_redirected_to admin_tenant_api_connections_url(@tenant)
+    assert_equal "API prepojenie bolo úspešne upravené", flash[:notice]
+    assert_not @api_connection.reload.authentication_failed?
+    fs_api.verify
+  end
+
+  test "update without a new password does not boxify" do
+    @api_connection.mark_authentication_failed!
+
+    FsEnvironment.fs_client.stub :api, ->(*) { raise "boxify must not be called" } do
+      patch :update, params: {
+        tenant_id: @tenant.id,
+        id: @api_connection.id,
+        fs_api_connection: {
+          custom_name: "Renamed FS",
+          settings_username: "1234567",
+          settings_password: ""
+        }
+      }
+    end
+
+    assert_redirected_to admin_tenant_api_connections_url(@tenant)
+    assert_equal "API prepojenie bolo úspešne upravené", flash[:notice]
+    assert_equal "Renamed FS", @api_connection.reload.custom_name
+    assert @api_connection.authentication_failed?
+  end
+
+  test "update keeps new credentials and shows safe alert when FS rejects them" do
+    @api_connection.mark_authentication_failed!
+
+    FsEnvironment.fs_client.stub :api, ->(*) { raise Fs::AuthenticationError, "Bad FS credentials" } do
+      patch :update, params: {
+        tenant_id: @tenant.id,
+        id: @api_connection.id,
+        fs_api_connection: {
+          settings_username: "new-login",
+          settings_password: "wrong-password"
+        }
+      }
+    end
+
+    assert_redirected_to admin_tenant_api_connections_url(@tenant)
+    assert_includes flash[:alert], "Prepojenie bolo uložené"
+    assert_not_includes flash[:alert], "Bad FS credentials"
+    @api_connection.reload
+    assert_equal "wrong-password", @api_connection.settings_password
+    assert @api_connection.authentication_failed?
+  end
+
   test "boxify redirects with safe alert and logs error when FS authentication fails" do
     FsEnvironment.fs_client.stub :api, ->(*) { raise Fs::AuthenticationError, "Failed to decode FS token" } do
       post :boxify, params: { tenant_id: @tenant.id, id: @api_connection.id }
