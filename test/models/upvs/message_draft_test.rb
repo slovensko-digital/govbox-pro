@@ -1,20 +1,20 @@
 require "test_helper"
 
 class Upvs::MessageDraftTest < ActiveSupport::TestCase
-  test "is not submittable when its objects do not fit into the 50 MB UPVS message in base64" do
+  test "is not submittable when its objects have more than 34 MB together" do
     message_draft = messages(:ssd_main_general_draft_two)
     assert message_draft.submittable?
 
-    add_attachment(message_draft, 38.megabytes)
+    add_attachment(message_draft, 35.megabytes)
 
     assert_not message_draft.submittable?
-    assert_includes message_draft.not_submittable_errors, "Správa je príliš veľká, prílohy môžu mať spolu najviac približne 37 MB"
+    assert_includes message_draft.not_submittable_errors, "Správa je príliš veľká, prílohy môžu mať spolu najviac 34 MB"
   end
 
-  test "stays submittable when its objects fit into the 50 MB UPVS message in base64" do
+  test "stays submittable when its objects have less than 34 MB together" do
     message_draft = messages(:ssd_main_general_draft_two)
 
-    add_attachment(message_draft, 37.megabytes)
+    add_attachment(message_draft, 33.megabytes)
 
     assert message_draft.submittable?
   end
