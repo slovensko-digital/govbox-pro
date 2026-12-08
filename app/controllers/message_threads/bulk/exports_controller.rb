@@ -21,7 +21,7 @@ module MessageThreads
       def create
         authorize ::Message
         ids = params[:message_thread_ids] || []
-        filtered_ids = message_thread_policy_scope.where(id: ids).includes(:messages).pluck(:id)
+        filtered_ids = message_thread_policy_scope.where(id: ids).pluck(:id)
         default_settings = Current.user.exports.last&.settings || { default: true } # get settings from previous export
         export = Current.user.exports.create!(message_thread_ids: filtered_ids, settings: default_settings)
 
@@ -68,12 +68,10 @@ module MessageThreads
       end
 
       def load_export_context
-        @message_threads = message_thread_policy_scope.where(id: @export.message_thread_ids).includes(:messages, :box)
+        @message_threads = message_thread_policy_scope.where(id: @export.message_thread_ids).includes(:box)
         @message_forms = @message_threads.filter_map { |thread| thread.box.export_form(thread)&.slug }.uniq
-        @message_types = @message_threads.flat_map do |thread|
-          thread.messages.map(&:message_type)
-        end.uniq.compact
-        @export_filepaths = ExportJob.new.preview_filepaths(@export, message_threads: @message_threads)
+        @message_types = Message.where(thread: @message_threads).without_html_visualization.map(&:message_type).uniq.compact
+        @export_preview = ExportJob.new.preview(@export, message_threads: @message_threads)
       end
     end
   end

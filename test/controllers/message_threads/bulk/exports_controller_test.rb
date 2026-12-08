@@ -1,9 +1,11 @@
 require 'test_helper'
+require 'helpers/message_query_helper'
 
 module MessageThreads
   module Bulk
     class ExportsControllerTest < ActionController::TestCase
       include ActiveJob::TestHelper
+      include MessageQueryHelper
       tests MessageThreads::Bulk::ExportsController
       fixtures :users, :boxes
 
@@ -191,6 +193,95 @@ module MessageThreads
         assert_equal false, new_export.settings['originals']
         assert_equal true, new_export.settings['pdf']
         assert_equal({ 'default' => 'A', 'x' => 'Y' }, new_export.settings['templates'])
+      end
+
+      test 'create stores each selected thread once' do
+        thread = message_threads(:ssd_main_general)
+        assert_operator thread.messages.count, :>, 1
+
+        post :create, params: { message_thread_ids: [thread.id] }
+
+        assert_equal [thread.id], users(:basic).exports.order(:id).last.message_thread_ids
+      end
+
+      test 'edit previews messages without loading their HTML visualizations' do
+        @export.update!(message_thread_ids: [message_threads(:ssd_main_general).id], settings: { 'messages' => true, 'pdf' => true, 'default' => true })
+
+        queries = queries_loading_html_visualization { get :edit, params: { id: @export.id } }
+
+        assert_response :success
+        assert_empty queries
+      end
+
+      test 'edit previews each message under its thread followed by its files' do
+        thread = message_threads(:ssd_main_general)
+        @export.update!(message_thread_ids: [thread.id], settings: { 'messages' => true, 'default' => true, 'message_direction' => 'inbox', 'templates' => { 'default' => '{{ sprava.id }}/{{ subor.nazov }}' } })
+
+        get :edit, params: { id: @export.id }
+
+        rows = css_select('#export-preview tbody tr').map { |row| row.text.squish }
+        assert_includes rows.first, thread.title
+        assert_includes rows.second, messages(:ssd_main_general_one).title, 'the earliest message comes first'
+        assert_includes rows.last, messages(:ssd_main_general_three).title, 'the latest message comes last'
+        { ssd_main_general_one: :ssd_main_general_one_attachment, ssd_main_general_two: :ssd_main_general_two_form, ssd_main_fs_one: :ssd_main_fs_one_form }.each do |message_name, object_name|
+          message = messages(message_name)
+          index = rows.index { |row| row.include?(message.title) }
+          assert_includes rows[index + 1], "#{message.id}/#{message_objects(object_name).name}"
+        end
+      end
+
+      test 'edit lists a selected thread even when none of its messages match the filters' do
+        thread = message_threads(:ssd_main_general)
+        @export.update!(message_thread_ids: [thread.id], settings: { 'messages' => true, 'default' => true, 'delivered_at_from' => '2999-01-01' })
+
+        get :edit, params: { id: @export.id }
+
+        rows = css_select('#export-preview tbody tr').map { |row| row.text.squish }
+        assert_equal 1, rows.size
+        assert_includes rows.first, thread.title
+      end
+
+      test 'edit loads the messages and files of each thread once' do
+        @export.update!(message_thread_ids: [message_threads(:ssd_main_general).id], settings: { 'messages' => true, 'default' => true })
+
+        statements = []
+        ActiveSupport::Notifications.subscribed(->(*, payload) { statements << payload[:sql] }, 'sql.active_record') do
+          get :edit, params: { id: @export.id }
+        end
+
+        assert_equal 1, statements.grep(/FROM "messages" WHERE "messages"\."message_thread_id" = /).size, 'messages of the thread'
+        assert_equal 1, statements.grep(/FROM "message_objects" WHERE "message_objects"\."message_id"/).size, 'files of the messages'
+      end
+
+      test 'edit previews a PDF of a form that has an HTML visualization' do
+        message_objects(:ssd_main_general_two_form).update!(name: 'vizualizovany.xml')
+        @export.update!(message_thread_ids: [message_threads(:ssd_main_general).id], settings: { 'messages' => true, 'originals' => false, 'pdf' => true, 'default' => true, 'templates' => { 'default' => '{{ subor.nazov }}' } })
+
+        get :edit, params: { id: @export.id }
+
+        assert_select 'code', text: 'vizualizovany.pdf', count: 1
+      end
+
+      test 'edit previews no PDF of a form whose HTML visualization is blank' do
+        message_objects(:ssd_main_general_two_form).update!(name: 'vizualizovany.xml')
+        messages(:ssd_main_general_two).update!(html_visualization: " \n ")
+        @export.update!(message_thread_ids: [message_threads(:ssd_main_general).id], settings: { 'messages' => true, 'originals' => false, 'pdf' => true, 'default' => true, 'templates' => { 'default' => '{{ subor.nazov }}' } })
+
+        get :edit, params: { id: @export.id }
+
+        assert_select 'code', text: 'vizualizovany.pdf', count: 0
+      end
+
+      test 'edit offers a template for every message type in the selected threads' do
+        messages(:ssd_main_general_one).update!(metadata: { 'edesk_class' => 'POSTA' })
+        messages(:ssd_main_general_two).update!(metadata: { 'fs_message_type' => 'ED_DELIVERY_REPORT' })
+        @export.update!(message_thread_ids: [message_threads(:ssd_main_general).id], settings: { 'messages' => true, 'default' => true })
+
+        get :edit, params: { id: @export.id }
+
+        %w[POSTA ED_DELIVERY_REPORT].each do |type|
+          assert_select "input[type=checkbox][name='export[settings][by_type][#{type}]']", count: 1
+        end
       end
 
       test 'create uses defaults when user has no exports' do

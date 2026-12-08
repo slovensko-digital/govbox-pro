@@ -117,7 +117,7 @@ module PdfVisualizationOperations
     def downloadable_as_pdf?
       return true if xml? && form&.xsl_fo&.present?
       return true if fs_pdf_visualization_supported?
-      return true if form? && message.html_visualization.present?
+      return true if form? && message.html_visualization_present?
       false
     end
 
