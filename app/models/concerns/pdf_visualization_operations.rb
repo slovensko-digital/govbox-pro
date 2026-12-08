@@ -117,6 +117,7 @@ module PdfVisualizationOperations
     def downloadable_as_pdf?
       return true if xml? && form&.xsl_fo&.present?
       return true if fs_pdf_visualization_supported?
+      # Not html_visualization.present?: the export preview loads messages without their large visualizations.
       return true if form? && message.html_visualization_present?
       false
     end

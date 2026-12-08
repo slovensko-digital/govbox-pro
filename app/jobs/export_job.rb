@@ -81,7 +81,7 @@ class ExportJob < ApplicationJob
   # loaded without their HTML visualizations, so previewing thousands of them stays cheap.
   def preview(export, message_threads:)
     used_paths = reserved_paths(export)
-    each_export_thread(export, message_threads: message_threads, html_visualization: false).map do |thread, messages|
+    each_thread_with_messages(export, message_threads: message_threads, html_visualization: false).map do |thread, messages|
       [thread, messages.map do |message|
         [message, message.objects.sort_by(&:id).map do |object|
           [object, each_object_file(object, export: export, used_paths: used_paths).map { |path, _, _| path }]
@@ -194,7 +194,7 @@ class ExportJob < ApplicationJob
   end
 
   # The export itself renders PDFs from HTML visualizations, so only the preview leaves them out.
-  def each_export_thread(export, message_threads:, html_visualization: true)
+  def each_thread_with_messages(export, message_threads:, html_visualization: true)
     return enum_for(__method__, export, message_threads: message_threads, html_visualization: html_visualization) unless block_given?
     return unless export.settings['messages']
 
@@ -205,7 +205,7 @@ class ExportJob < ApplicationJob
   end
 
   def each_export_object(export, message_threads: export.message_threads)
-    each_export_thread(export, message_threads: message_threads) do |_thread, messages|
+    each_thread_with_messages(export, message_threads: message_threads) do |_thread, messages|
       messages.each do |message|
         message.objects.sort_by(&:id).each { |object| yield object }
       end
