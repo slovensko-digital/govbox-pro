@@ -10,7 +10,8 @@ module Fs
       # no-op
     end
 
-    retry_on TemporaryMissingRelatedMessagesError, wait: ->( executions ) { executions * 5.minutes }
+    # FS can take hours to answer at peak, check at least hourly for a day, the nightly sync picks up later answers
+    retry_on TemporaryMissingRelatedMessagesError, wait: ->( executions ) { [executions * 5.minutes, 1.hour].min }, attempts: Float::INFINITY
 
     def perform(outbox_message, from: nil, to: nil, fs_client: FsEnvironment.fs_client, batch_size: 25)
       raise unless outbox_message.box.is_a?(Fs::Box)
@@ -28,7 +29,7 @@ module Fs
         end
 
         if received_messages['messages'].none? && outbox_message.thread.messages.excluding(outbox_message).none?
-          raise MissingRelatedMessagesError if outbox_message.delivered_at < 1.hour.ago
+          raise MissingRelatedMessagesError if outbox_message.delivered_at < 1.day.ago
           raise TemporaryMissingRelatedMessagesError
         end
 

@@ -7,6 +7,7 @@ class Fs::SyncApiConnectionJobTest < ActiveJob::TestCase
 
   test "syncs first eligible box inline and enqueues remaining boxes after success" do
     api_connection = api_connections(:fs_api_connection1)
+    send_message_from(boxes(:fs_accountants2))
     boxes = eligible_boxes(api_connection).to_a
     assert_operator boxes.size, :>=, 2
 
@@ -98,6 +99,26 @@ class Fs::SyncApiConnectionJobTest < ActiveJob::TestCase
     assert_no_enqueued_jobs only: Fs::SyncBoxJob
   end
 
+  test "skips boxes without messages sent from GovBox" do
+    api_connection = api_connections(:fs_api_connection1)
+    box_with_sent_message = boxes(:fs_accountants)
+
+    fs_api = Minitest::Mock.new
+    fs_api.expect :fetch_received_messages, { "messages" => [] }, page: 1, count: 25, from: Date.yesterday, to: Date.tomorrow
+    fs_api.expect :obo_without_delegate, nil
+    fs_api.expect :fetch_received_messages, { "messages" => [] }, page: 1, count: 25, from: Date.yesterday, to: Date.tomorrow, obo: nil
+
+    fs_client = Minitest::Mock.new
+    fs_client.expect :api, fs_api, api_connection: api_connection, box: box_with_sent_message
+
+    FsEnvironment.stub :fs_client, fs_client do
+      Fs::SyncApiConnectionJob.perform_now(api_connection)
+    end
+
+    assert_no_enqueued_jobs only: Fs::SyncBoxJob
+    fs_client.verify
+  end
+
   test "handles api connection with no eligible boxes" do
     api_connection = api_connections(:fs_api_connection1)
     api_connection.boxes.where(type: "Fs::Box").find_each { |box| box.update!(active: false) }
@@ -110,7 +131,12 @@ class Fs::SyncApiConnectionJobTest < ActiveJob::TestCase
   private
 
   def eligible_boxes(api_connection)
-    api_connection.boxes.where(type: "Fs::Box").active.syncable.order(:id)
+    api_connection.boxes.where(type: "Fs::Box").active.syncable.merge(Fs::Box.with_sent_messages).order(:id)
+  end
+
+  def send_message_from(box)
+    thread = box.message_threads.create!(title: "Podanie", original_title: "Podanie", delivered_at: Time.current, last_message_delivered_at: Time.current)
+    thread.messages.create!(uuid: SecureRandom.uuid, title: "Podanie", delivered_at: Time.current, outbox: true, replyable: false)
   end
 
   def enqueued_jobs_for(job_class)

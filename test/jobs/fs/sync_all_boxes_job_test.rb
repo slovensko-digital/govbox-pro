@@ -6,7 +6,7 @@ class Fs::SyncAllBoxesJobTest < ActiveJob::TestCase
 
     enqueued_api_connection_jobs = enqueued_jobs_for(Fs::SyncApiConnectionJob)
     enqueued_box_jobs = enqueued_jobs_for(Fs::SyncBoxJob)
-    expected_api_connections = Fs::ApiConnection.joins(:boxes).merge(Fs::Box.active.syncable).distinct
+    expected_api_connections = Fs::ApiConnection.joins(:boxes).merge(Fs::Box.active.syncable.with_sent_messages).distinct
 
     assert_equal expected_api_connections.count, enqueued_api_connection_jobs.count
     assert_empty enqueued_box_jobs
@@ -51,6 +51,29 @@ class Fs::SyncAllBoxesJobTest < ActiveJob::TestCase
     assert enqueued_api_connection_jobs.none? { |job| job_for_api_connection?(job, api_connection) }
   end
 
+  test "does not schedule api connection job for boxes without messages sent from GovBox" do
+    api_connection = api_connections(:fs_api_connection2)
+
+    Fs::SyncAllBoxesJob.perform_now
+    assert enqueued_jobs_for(Fs::SyncApiConnectionJob).none? { |job| job_for_api_connection?(job, api_connection) }
+
+    clear_enqueued_jobs
+    send_message_from(boxes(:fs_solver))
+
+    Fs::SyncAllBoxesJob.perform_now
+    assert enqueued_jobs_for(Fs::SyncApiConnectionJob).one? { |job| job_for_api_connection?(job, api_connection) }
+  end
+
+  test "spaces api connection jobs by the number of boxes they sync" do
+    freeze_time
+    send_message_from(boxes(:fs_solver))
+
+    Fs::SyncAllBoxesJob.perform_now
+
+    waits = enqueued_jobs_for(Fs::SyncApiConnectionJob).map { |job| (Time.zone.at(job[:at]) - Time.current).round }
+    assert_equal [0, 1], waits.sort
+  end
+
   test "pings FS sync heartbeat" do
     BetterUptimeApi.stub :ping_heartbeat, ->(heartbeat) { @heartbeat = heartbeat } do
       Fs::SyncAllBoxesJob.perform_now
@@ -67,5 +90,10 @@ class Fs::SyncAllBoxesJobTest < ActiveJob::TestCase
 
   def job_for_api_connection?(job, api_connection)
     job[:args].first["_aj_globalid"].include?(api_connection.id.to_s)
+  end
+
+  def send_message_from(box)
+    thread = box.message_threads.create!(title: "Podanie", original_title: "Podanie", delivered_at: Time.current, last_message_delivered_at: Time.current)
+    thread.messages.create!(uuid: SecureRandom.uuid, title: "Podanie", delivered_at: Time.current, outbox: true, replyable: false)
   end
 end

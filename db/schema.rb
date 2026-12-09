@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -562,6 +562,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_18_155602) do
     t.datetime "last_message_delivered_at", null: false
     t.bigint "box_id", null: false
     t.json "metadata"
+    t.index ["box_id"], name: "index_message_threads_on_box_id"
     t.index ["folder_id"], name: "index_message_threads_on_folder_id"
   end
 
