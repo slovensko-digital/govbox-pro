@@ -429,4 +429,78 @@ class Fs::DownloadReceivedMessageJobTest < ActiveJob::TestCase
 
     assert_equal original_attributes, message.attributes
   end
+
+  test "checks unverified signatures again every few minutes, at most every hour, for about two days" do
+    travel_to Time.zone.parse("2026-12-09 10:00")
+    started_at = Time.current
+    waits = []
+
+    raw_message = unverified_delivery_report
+    fs_api = Class.new do
+      define_method(:fetch_received_message) { |_fs_message_id| raw_message }
+    end.new
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      Fs::DownloadReceivedMessageJob.perform_later('123567/2024', box: messages(:fs_accountants_outbox).box)
+      perform_enqueued_jobs(only: Fs::DownloadReceivedMessageJob)
+
+      assert_raises(Fs::DownloadReceivedMessageJob::SignaturesNotYetVerifiedError) do
+        loop do
+          retry_at = Time.zone.at(enqueued_jobs.last[:at])
+          waits << (retry_at - Time.current).round
+          travel_to retry_at
+          perform_enqueued_jobs(only: Fs::DownloadReceivedMessageJob)
+        end
+      end
+    end
+
+    assert_equal [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map { |minutes| minutes * 60 }, waits.first(11)
+    assert_equal [1.hour.to_i], waits.drop(11).uniq
+    assert_in_delta 2.days, Time.current - started_at, 1.hour
+  end
+
+  private
+
+  def unverified_delivery_report
+    {
+      "created_at"=>"2024-11-11T15:53:59.830Z",
+      "message_id" => "123567/2024",
+      "submission_type_id" => "123",
+      "submission_type_name" => "Daňové priznanie k dani z pridanej hodnoty (platné od 1.7.2025) - riadne",
+      "message_type_id" => "DRSR_POPP_v02",
+      "message_type_name" => "Informácia o podaní",
+      "sent_message_id" => "1234/2024",
+      "seen" => true,
+      "is_ekr2" => true,
+      "status" => "Vybavená",
+      "submission_status" => "Prijaté a potvrdené",
+      "dic" => "9988665533",
+      "subject" => "XY s. r. o.",
+      "submitting_subject" => "XYZ 123",
+      "submission_created_at"=>"2024-11-11T15:53:58.721Z",
+      "period" => "092024",
+      "dismissal_reason"=>nil,
+      "submission_verification_status"=>{"name"=>"Neoverené", "description"=>"Overenie platnosti podpisov podania ešte neprebehlo."},
+      "message_container" => {
+        "message_id" => "78b6c5f1-02e9-47ad-9fab-47f03aef1e65",
+        "sender_id" => "FSSR",
+        "recipient_id" => "123",
+        "message_type" => "ED.DeliveryReport",
+        "subject" => "Doručenka k eDANEjava",
+        "objects" => [
+          {
+            "class" => "FORM",
+            "description"=>"DeliveryReport",
+            "encoding" => "Base64",
+            "id" => "51e13e67-316a-48cb-934c-c63b20ac5b5a",
+            "signed" => true,
+            "mime_type" => "application/vnd.etsi.asic-e+zip",
+            "name" => "DeliveryReport",
+            "content" => "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="
+          }
+        ]
+      },
+      "other_attributes" => {}
+    }
+  end
 end
