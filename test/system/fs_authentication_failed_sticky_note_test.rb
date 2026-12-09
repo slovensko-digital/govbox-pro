@@ -11,7 +11,7 @@ class FsAuthenticationFailedStickyNoteTest < ApplicationSystemTestCase
     visit message_threads_path
     save_screenshot "tmp/fs-auth-sticky-01-before-failure.png"
 
-    first_box = @api_connection.boxes.where(type: "Fs::Box").active.syncable.order(:id).first
+    first_box = @api_connection.boxes.where(type: "Fs::Box").active.syncable.merge(Fs::Box.with_sent_messages).order(:id).first
     expected_api_connection = @api_connection
     fs_client = Class.new do
       define_method(:api) do |api_connection:, box:|
