@@ -37,6 +37,7 @@ module Fs
         .merge(BoxesApiConnection.active.where(api_connection: api_connection))
         .active
         .syncable
+        .with_sent_messages
         .distinct
         .order(:id)
     end

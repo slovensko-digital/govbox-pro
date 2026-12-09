@@ -24,6 +24,18 @@ class Fs::Box < Box
   validates_uniqueness_of :short_name, scope: [:tenant_id]
   validates_uniqueness_of :name, scope: [:tenant_id, :uri]
 
+  # Fs::SyncBoxJob downloads only answers to messages sent from GovBox, other boxes have nothing to sync
+  scope :with_sent_messages, -> {
+    where(
+      MessageThread
+        .select(1)
+        .joins(:messages)
+        .merge(Message.outbox.not_drafts)
+        .where('message_threads.box_id = boxes.id')
+        .arel.exists
+    )
+  }
+
   def self.policy_class
     BoxPolicy
   end
