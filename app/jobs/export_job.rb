@@ -269,10 +269,7 @@ class ExportJob < ApplicationJob
       ::Zip::OutputStream.open(final_tmp_path) do |zip|
         export.parts.keys.map(&:to_i).sort.each do |offset|
           ::Zip::File.open(part_path(export, offset)) do |part_zip|
-            part_zip.each do |entry|
-              zip.put_next_entry(entry.name)
-              zip.write(entry.get_input_stream.read)
-            end
+            part_zip.each { |entry| zip.copy_raw_entry(entry) }
           end
         end
 
