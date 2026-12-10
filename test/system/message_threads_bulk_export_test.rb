@@ -358,7 +358,7 @@ class MessageThreadsBulkExportTest < ApplicationSystemTestCase
     users(:accountants_basic).notifications.create!(type: Notifications::ExportFailed, export: export)
 
     visit notifications_path
-    click_link "skúsiť znova"
+    click_button "skúsiť znova"
 
     assert_button "Exportovať"
     copy = users(:accountants_basic).exports.order(:id).last
