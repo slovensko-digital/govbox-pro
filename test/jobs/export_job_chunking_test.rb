@@ -1,7 +1,10 @@
 require "test_helper"
 require "zip"
+require "helpers/export_preview_helper"
 
 class ExportJobChunkingTest < ActiveJob::TestCase
+  include ExportPreviewHelper
+
   teardown do
     clear_enqueued_jobs
     (@pdf_stubs || []).each { |stub| stub[:active] = false }
@@ -246,7 +249,7 @@ class ExportJobChunkingTest < ActiveJob::TestCase
       settings: { "messages" => true, "summary" => true, "originals" => true, "pdf" => true, "default" => true, "templates" => { "default" => "{{ subor.nazov }}" } }
     )
 
-    preview = ExportJob.new.preview_filepaths(@export, message_threads: @export.message_threads).values.flatten
+    preview = preview_filepaths(@export, message_threads: @export.message_threads).values.flatten
     run_export
 
     assert_includes zip_entry_names, "sumar (1).xlsx"
