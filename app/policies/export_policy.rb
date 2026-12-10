@@ -29,4 +29,8 @@ class ExportPolicy < ApplicationPolicy
   def start?
     true
   end
+
+  def copy?
+    true
+  end
 end

@@ -1,6 +1,7 @@
 require "test_helper"
 
 class ExportTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
   fixtures :users, :message_threads, :messages, :message_objects
 
   def setup
@@ -54,6 +55,38 @@ class ExportTest < ActiveSupport::TestCase
   test 'summary only export does not require a message format' do
     export = Export.create!(user: Current.user, settings: { 'summary' => true })
     assert export.update_settings('messages' => '0', 'originals' => '0', 'pdf' => '0')
+  end
+
+  test 'an export starts only once' do
+    export = Export.create!(user: Current.user, settings: { 'summary' => true })
+
+    assert_enqueued_jobs 1, only: ExportJob do
+      assert export.start
+      assert_not export.start
+    end
+    assert export.reload.started_at?
+    assert_equal 1, export.user.notifications.where(export: export, type: 'Notifications::ExportStarted').count
+  end
+
+  test 'settings of a started export do not change' do
+    export = Export.create!(user: Current.user, settings: { 'summary' => true })
+    export.start
+
+    assert_not export.update_settings('messages' => '1')
+    assert_includes export.errors[:base], I18n.t('activerecord.errors.models.export.attributes.base.started')
+    assert_nil export.reload.settings['messages']
+  end
+
+  test 'an export loaded before it was started neither starts again nor changes its settings' do
+    export = Export.create!(user: Current.user, settings: { 'summary' => true })
+    loaded_before_start = Export.find(export.id)
+    export.start
+
+    assert_no_enqueued_jobs only: ExportJob do
+      assert_not loaded_before_start.start
+    end
+    assert_not loaded_before_start.update_settings('messages' => '1')
+    assert_nil export.reload.settings['messages']
   end
 
   test "filtered_messages returns all messages when direction is 'all'" do

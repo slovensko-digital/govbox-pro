@@ -322,4 +322,47 @@ class MessageThreadsBulkExportTest < ApplicationSystemTestCase
 
     take_screenshot
   end
+
+  test "a started export keeps its settings and offers a new export with them" do
+    export = Export.create!(
+      user: users(:accountants_basic),
+      message_thread_ids: [message_threads(:fs_accountants_thread1).id],
+      settings: { "messages" => true, "default" => true, "pdf" => true, "templates" => { "default" => "{{ subor.nazov }}" } }
+    )
+
+    visit edit_message_threads_bulk_export_path(export)
+    accept_alert { click_button "Exportovať" }
+    assert_text "Export správ bol zaradený na spracovanie."
+    assert_current_path root_path
+
+    visit edit_message_threads_bulk_export_path(export)
+    assert_field "Exportovať PDF", checked: true, disabled: true
+    assert_no_button "Exportovať"
+    take_screenshot
+
+    click_button "Nový export s týmito nastaveniami"
+    assert_button "Exportovať"
+    copy = users(:accountants_basic).exports.order(:id).last
+    assert_current_path edit_message_threads_bulk_export_path(copy)
+    assert_field "Exportovať PDF", checked: true, disabled: false
+    assert_equal export.reload.settings, copy.settings
+  end
+
+  test "a failed export is tried again as a new export" do
+    export = Export.create!(
+      user: users(:accountants_basic),
+      message_thread_ids: [message_threads(:fs_accountants_thread1).id],
+      settings: { "messages" => true, "default" => true }
+    )
+    export.start
+    users(:accountants_basic).notifications.create!(type: Notifications::ExportFailed, export: export)
+
+    visit notifications_path
+    click_button "skúsiť znova"
+
+    assert_button "Exportovať"
+    copy = users(:accountants_basic).exports.order(:id).last
+    assert_not_equal export, copy
+    assert_current_path edit_message_threads_bulk_export_path(copy)
+  end
 end

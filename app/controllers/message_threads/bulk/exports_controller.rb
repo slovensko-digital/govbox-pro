@@ -3,7 +3,7 @@
 module MessageThreads
   module Bulk
     class ExportsController < ApplicationController
-      before_action :set_export, only: %i[show edit update start]
+      before_action :set_export, only: %i[show edit update start copy]
       before_action :load_export_context, only: :edit
 
       def show
@@ -20,12 +20,13 @@ module MessageThreads
 
       def create
         authorize ::Message
-        ids = params[:message_thread_ids] || []
-        filtered_ids = message_thread_policy_scope.where(id: ids).pluck(:id)
         default_settings = Current.user.exports.last&.settings || { default: true } # get settings from previous export
-        export = Current.user.exports.create!(message_thread_ids: filtered_ids, settings: default_settings)
+        create_export(params[:message_thread_ids] || [], default_settings)
+      end
 
-        redirect_to edit_message_threads_bulk_export_path(export)
+      def copy
+        authorize @export
+        create_export(@export.message_thread_ids, @export.settings)
       end
 
       def update
@@ -49,11 +50,19 @@ module MessageThreads
           end
         end
 
-        @export.start
+        return redirect_to edit_message_threads_bulk_export_path(@export), alert: t("exports.flash.already_started") unless @export.start
+
         redirect_to root_path, notice: t("exports.flash.started")
       end
 
       private
+
+      def create_export(message_thread_ids, settings)
+        filtered_ids = message_thread_policy_scope.where(id: message_thread_ids).pluck(:id)
+        export = Current.user.exports.create!(message_thread_ids: filtered_ids, settings: settings)
+
+        redirect_to edit_message_threads_bulk_export_path(export)
+      end
 
       def message_thread_policy_scope
         policy_scope(MessageThread)
