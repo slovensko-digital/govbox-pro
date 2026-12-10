@@ -108,6 +108,7 @@ Rails.application.routes.draw do
 
       resources :exports do
         post :start
+        post :copy
       end
     end
   end

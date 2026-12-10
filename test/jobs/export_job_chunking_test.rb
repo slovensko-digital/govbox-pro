@@ -155,23 +155,6 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     end
   end
 
-  test "re-running a finalized export via start resets finalized_at and rebuilds with new settings" do
-    create_export("summary" => true)
-    run_export
-    assert @export.reload.finalized_at?
-    assert_includes zip_entry_names, "sumar.xlsx"
-
-    @export.update_settings("summary" => false, "messages" => true)
-    with_download_events do |published|
-      @export.start
-      perform_enqueued_jobs while enqueued_jobs.any?
-
-      assert_not_includes zip_entry_names, "sumar.xlsx"
-      assert_equal expected_object_ids.sort, published.sort
-      assert_equal 2, finished_count
-    end
-  end
-
   test "re-running a finalized export does not rebuild it or duplicate events" do
     create_export("summary" => true)
     run_export
@@ -255,9 +238,10 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     assert_includes zip_entry_names, "sumar (1).xlsx"
     assert_equal (preview + ["sumar.xlsx"]).sort, zip_entry_names.sort
 
-    @export.update_settings("originals" => false, "summary" => false, "message_direction" => "inbox")
-    @export.start
-    perform_enqueued_jobs while enqueued_jobs.any?
+    FileUtils.rm_f(@export.storage_path)
+    pdf_only = @export.settings.merge("originals" => false, "summary" => false, "message_direction" => "inbox")
+    @export = Export.create!(user: @export.user, message_thread_ids: @export.message_thread_ids, settings: pdf_only)
+    run_export
 
     assert_equal ["DeliveryReport (1).pdf", "DeliveryReport.pdf"], zip_entry_names.sort
   end

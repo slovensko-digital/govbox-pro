@@ -291,6 +291,66 @@ module MessageThreads
         new_export = user.exports.order(:id).last
         assert_equal true, new_export.settings['default']
       end
+
+      test 'start of a started export does not start it again' do
+        @export.start
+
+        assert_no_enqueued_jobs(only: ExportJob) do
+          post :start, params: { export_id: @export.id }
+        end
+        assert_redirected_to edit_message_threads_bulk_export_path(@export)
+      end
+
+      test 'start of a started export keeps its settings' do
+        @export.start
+
+        assert_no_enqueued_jobs(only: ExportJob) do
+          post :start, params: { export_id: @export.id, export: { settings: { 'messages' => '0' } } }
+        end
+        assert_response :unprocessable_content
+        assert_equal true, @export.reload.settings['messages']
+      end
+
+      test 'update of a started export keeps its settings' do
+        @export.start
+
+        patch :update, params: { id: @export.id, export: { settings: { 'messages' => '0' } } }
+
+        assert_response :unprocessable_content
+        assert_equal true, @export.reload.settings['messages']
+      end
+
+      test 'edit of a started export shows its settings read-only and offers a new export' do
+        @export.start
+
+        get :edit, params: { id: @export.id }
+
+        assert_select "fieldset[disabled] input[type=checkbox][name='export[settings][messages]']", count: 1
+        assert_select "button[formaction='#{start_path}']", count: 0
+        assert_select "form[action='#{message_threads_bulk_export_copy_path(@export)}'] button", text: 'Nový export s týmito nastaveniami'
+      end
+
+      test 'edit of an export that was not started offers to start it' do
+        get :edit, params: { id: @export.id }
+
+        assert_select 'fieldset[disabled]', count: 0
+        assert_select "button[formaction='#{start_path}']", count: 1
+      end
+
+      test 'copy creates a new export with the same settings and the threads the user can still see' do
+        visible_thread = message_threads(:ssd_main_general)
+        @export.update!(message_thread_ids: [visible_thread.id, message_threads(:solver_main_general_agenda).id])
+        @export.start
+
+        post :copy, params: { export_id: @export.id }
+
+        copy = Current.user.exports.order(:id).last
+        assert_redirected_to edit_message_threads_bulk_export_path(copy)
+        assert_not_equal @export.id, copy.id
+        assert_equal @export.reload.settings, copy.settings
+        assert_equal [visible_thread.id], copy.message_thread_ids
+        assert_nil copy.started_at
+      end
     end
   end
 end

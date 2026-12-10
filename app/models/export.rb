@@ -7,6 +7,7 @@
 #  message_thread_ids :integer          default([]), not null, is an Array
 #  parts              :jsonb            not null
 #  settings           :jsonb            not null
+#  started_at         :datetime
 #  created_at         :datetime         not null
 #  updated_at         :datetime         not null
 #  user_id            :bigint           not null
@@ -21,14 +22,20 @@ class Export < ApplicationRecord
 
   DEFAULT_TEMPLATE = "{{ schranka.export_nazov }}/vlakno-{{ vlakno.id }}/sprava-{{ sprava.id }}/{{ subor.nazov }}"
 
+  # An export runs once with the settings it was started with, other settings are a new export.
+  # Returns false when the export was already started.
   def start
-    update_columns(finalized_at: nil, parts: {}, updated_at: Time.current)
+    with_lock do
+      next false if started_at?
 
-    user.notifications.create!(
-      type: Notifications::ExportStarted,
-      export: self
-    )
-    ExportJob.set(job_context: :medium).perform_later(self)
+      update_columns(started_at: Time.current, updated_at: Time.current)
+      user.notifications.create!(
+        type: Notifications::ExportStarted,
+        export: self
+      )
+      ExportJob.set(job_context: :medium).perform_later(self)
+      true
+    end
   end
 
   def message_threads
@@ -42,9 +49,16 @@ class Export < ApplicationRecord
 
   # Persist a partial settings submission without dropping settings that the
   # form did not submit (e.g. per-form settings for forms not in the current
-  # selection).
+  # selection). Settings of a started export do not change.
   def update_settings(attributes)
-    update(settings: settings_object.merge(attributes).to_h)
+    with_lock do
+      if started_at?
+        errors.add(:base, I18n.t('activerecord.errors.models.export.attributes.base.started'))
+        next false
+      end
+
+      update(settings: settings_object.merge(attributes).to_h)
+    end
   end
 
   def storage_path

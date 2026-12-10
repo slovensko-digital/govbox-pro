@@ -49,6 +49,7 @@ sk:
               empty_selection: Musí byť zvolené aspoň jedno z nastavení exportu
               empty_message_formats: Zvoľte pôvodný formát alebo PDF pre export správ
               invalid_date_range: Dátum „od" musí byť pred dátumom „do"
+              started: Export už bol spustený a jeho nastavenia sa nedajú zmeniť. Pre iné nastavenia vytvorte nový export.
         fs/message_draft:
           multiple_signatures: "Správa obsahuje viacero podpisov. Nie je možné vybrať FS prepojenie."
           signer_not_allowed_to_submit: "Podpisujúci nemá oprávnenie na odoslanie správy."
@@ -433,6 +434,7 @@ sk:
   exports:
     flash:
       started: Export správ bol zaradený na spracovanie.
+      already_started: Export už bol spustený. Pre iné nastavenia vytvorte nový export.
       updated: Nastavenia exportu správ boli zmenené.
   admin:
     tag_groups:

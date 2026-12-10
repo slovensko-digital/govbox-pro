@@ -6,6 +6,7 @@
 
     <div class="flow-root m-6">
       <%= form_for @export, url: message_threads_bulk_export_path(@export), html: { id: 'export-form' }, method: :put do |f| %>
+        <%= tag.fieldset disabled: @export.started_at? do %>
         <%= f.fields_for :settings, @export.settings_object do |s| %>
         <div>
           <h3 class="text-base font-semibold text-gray-900">Nastavenie exportu</h3>
@@ -144,11 +145,17 @@
           </div>
         </div>
         <% end %>
+        <% end %>
       <% end %>
 
       <div class="flex items-center gap-x-4 mb-6">
-        <%= button_tag "Uložiť nastavenia", form: "export-form", name: nil, class: "rounded-md bg-white px-3.5 py-2.5 text-sm font-semibold text-gray-900 shadow-xs ring-1 ring-inset ring-gray-300 hover:bg-gray-50" %>
-        <%= button_tag "Exportovať", form: "export-form", formaction: message_threads_bulk_export_start_path(@export), formmethod: "post", class: "rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500", data: { turbo_confirm: "Chcete vytvoriť export?" } %>
+        <% if @export.started_at? %>
+          <p class="text-sm text-gray-500">Export bol spustený <%= nice_datetime_with_time(@export.started_at, full_date: true) %>, jeho nastavenia už nie je možné meniť.</p>
+          <%= button_to "Nový export s týmito nastaveniami", message_threads_bulk_export_copy_path(@export), class: "rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500" %>
+        <% else %>
+          <%= button_tag "Uložiť nastavenia", form: "export-form", name: nil, class: "rounded-md bg-white px-3.5 py-2.5 text-sm font-semibold text-gray-900 shadow-xs ring-1 ring-inset ring-gray-300 hover:bg-gray-50" %>
+          <%= button_tag "Exportovať", form: "export-form", formaction: message_threads_bulk_export_start_path(@export), formmethod: "post", class: "rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500", data: { turbo_confirm: "Chcete vytvoriť export?" } %>
+        <% end %>
       </div>
 
       <div class="border-b border-gray-200 bg-white py-5">
