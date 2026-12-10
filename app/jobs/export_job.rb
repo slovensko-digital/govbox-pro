@@ -34,6 +34,7 @@ class ExportJob < ApplicationJob
 
   after_discard do |job, _error|
     export = job.arguments.first
+    export.update_columns(failed_at: Time.current, updated_at: Time.current)
     cleanup_parts(export, reset_finalized: true)
     FileUtils.rm_f("#{export.storage_path}.tmp")
     export.user.notifications.create!(type: Notifications::ExportFailed, export: export)
@@ -44,6 +45,8 @@ class ExportJob < ApplicationJob
   THREADS_PER_BATCH = 25
 
   def perform(export, offset: 0, batch_size: THREADS_PER_BATCH)
+    # A discarded chunk retried from the GoodJob dashboard would finish the export without the chunks before it
+    return if export.failed_at?
     return finalize_export(export) if export.finalized_at?
 
     if export.settings['messages']
@@ -283,10 +286,7 @@ class ExportJob < ApplicationJob
     publish_download_events(export)
     cleanup_parts(export)
 
-    started_id = export.user.notifications.where(export: export, type: "Notifications::ExportStarted").maximum(:id) || 0
-    unless export.user.notifications.exists?(export: export, type: "Notifications::ExportFinished", id: (started_id + 1)..)
-      Notifications::ExportFinished.create!(user: export.user, export: export)
-    end
+    Notifications::ExportFinished.find_or_create_by!(user: export.user, export: export)
   end
 
   def publish_download_events(export)

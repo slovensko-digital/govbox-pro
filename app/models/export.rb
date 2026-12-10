@@ -3,6 +3,7 @@
 # Table name: exports
 #
 #  id                 :bigint           not null, primary key
+#  failed_at          :datetime
 #  finalized_at       :datetime
 #  message_thread_ids :integer          default([]), not null, is an Array
 #  parts              :jsonb            not null

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_140100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -210,6 +210,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_140000) do
     t.jsonb "parts", default: {}, null: false
     t.datetime "finalized_at"
     t.datetime "started_at"
+    t.datetime "failed_at"
     t.index ["user_id"], name: "index_exports_on_user_id"
   end
 
