@@ -1,6 +1,9 @@
 require "test_helper"
+require "helpers/export_preview_helper"
 
 class ExportFilepathsTest < ActiveJob::TestCase
+  include ExportPreviewHelper
+
   setup do
     @job = ExportJob.new
     @object = message_objects(:fs_accountants_outbox_form)
@@ -18,7 +21,7 @@ class ExportFilepathsTest < ActiveJob::TestCase
     end
     @export.update_settings("originals" => false, "pdf" => true, "templates" => { "default" => "{{ subor.nazov }}" })
 
-    paths = @job.preview_filepaths(@export, message_threads: @export.message_threads)
+    paths = preview_filepaths(@export, message_threads: @export.message_threads)
     assert_equal ["SVDPHv20.pdf", "SVDPHv20 (1).pdf"], paths.fetch(@object)
   end
 

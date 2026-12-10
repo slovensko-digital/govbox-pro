@@ -13,6 +13,20 @@ class Fs::ApiConnectionCredentialsTest < ActiveSupport::TestCase
     assert_equal api_connection.name, sticky_note.data["api_connection_name"]
   end
 
+  test "authentication failure shows sticky notes to all tenant users until it is cleared" do
+    api_connection = api_connections(:fs_api_connection1)
+    user = users(:accountants_user2)
+    assert_not user.admin?
+
+    api_connection.mark_authentication_failed!
+
+    assert_equal "fs_authentication_failed", user.reload.sticky_note&.note_type
+
+    api_connection.clear_authentication_failure!
+
+    assert_nil user.reload.sticky_note
+  end
+
   test "authentication failure is NOT cleared when credentials change" do
     api_connection = api_connections(:fs_api_connection1)
     api_connection.mark_authentication_failed!

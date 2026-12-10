@@ -76,13 +76,17 @@ class ExportJob < ApplicationJob
     "Unable to prepare PDF visualization for #{object.class.name} ID #{object.id}"
   end
 
-  def preview_filepaths(export, message_threads:)
-    paths = {}
+  # [[thread, [[message, [[object, paths], ...]], ...]], ...] in the order of the ZIP. Messages are
+  # loaded without their HTML visualizations, so previewing thousands of them stays cheap.
+  def preview(export, message_threads:)
     used_paths = reserved_paths(export)
-    each_export_object(export, message_threads: message_threads) do |object|
-      paths[object] = each_object_file(object, export: export, used_paths: used_paths).map { |path, _, _| path }
+    each_thread_with_messages(export, message_threads: message_threads, html_visualization: false).map do |thread, messages|
+      [thread, messages.map do |message|
+        [message, message.objects.sort_by(&:id).map do |object|
+          [object, each_object_file(object, export: export, used_paths: used_paths).map { |path, _, _| path }]
+        end]
+      end]
     end
-    paths
   end
 
   def export_object_filepath(object, export:, pdf: false, other_file_names: [])
@@ -131,7 +135,7 @@ class ExportJob < ApplicationJob
   end
 
   def prepare_summary(export:, zip:)
-    messages = export.message_threads.flat_map { |t| export.filtered_messages(t).to_a }
+    messages = export.message_threads.flat_map { |t| export.filtered_messages(t).without_html_visualization.to_a }
 
     headers = messages
               .flat_map(&:export_summary)
@@ -188,11 +192,20 @@ class ExportJob < ApplicationJob
     end
   end
 
-  def each_export_object(export, message_threads: export.message_threads)
+  # The export itself renders PDFs from HTML visualizations, so only the preview leaves them out.
+  def each_thread_with_messages(export, message_threads:, html_visualization: true)
+    return enum_for(__method__, export, message_threads: message_threads, html_visualization: html_visualization) unless block_given?
     return unless export.settings['messages']
 
     message_threads.reorder(:id).each do |thread|
-      export.filtered_messages(thread).includes(:objects).order(:delivered_at, :id).each do |message|
+      messages = export.filtered_messages(thread).includes(:objects).order(:delivered_at, :id)
+      yield thread, (html_visualization ? messages : messages.without_html_visualization)
+    end
+  end
+
+  def each_export_object(export, message_threads: export.message_threads)
+    each_thread_with_messages(export, message_threads: message_threads) do |_thread, messages|
+      messages.each do |message|
         message.objects.sort_by(&:id).each { |object| yield object }
       end
     end

@@ -155,7 +155,7 @@
         <h3 class="text-base font-semibold text-gray-900">Náhľad exportu</h3>
       </div>
 
-      <table class="table-fixed w-full divide-y divide-gray-300">
+      <table id="export-preview" class="table-fixed w-full divide-y divide-gray-300">
         <thead>
         <tr>
           <th scope="col" class="w-1/12 whitespace-nowrap py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-gray-900 sm:pl-0">Schránka</th>
@@ -178,7 +178,7 @@
           <% end %>
 
           <% if @export.settings.dig("messages") %>
-            <% @message_threads.each do |message_thread| %>
+            <% @export_preview.each do |message_thread, messages| %>
               <tr>
                 <td class="whitespace-nowrap py-2 pl-4 pr-3 text-sm text-gray-500 sm:pl-0"><%= message_thread.box.short_name %></td>
                 <td class="px-2 py-2 text-sm font-medium text-gray-900 cursor-pointer select-none"
@@ -197,7 +197,7 @@
                 <td class="whitespace-nowrap px-2 py-2 text-sm text-gray-900"></td>
                 <td class="px-2 py-2 text-sm text-gray-500"></td>
               </tr>
-              <% @export.filtered_messages(message_thread).sort_by(&:delivered_at).each do |message| %>
+              <% messages.each do |message, message_objects| %>
                 <tr>
                   <td class="whitespace-nowrap py-2 pl-4 pr-3 text-sm text-gray-500 sm:pl-0"></td>
                   <td class="px-2 py-2 text-sm font-medium text-gray-900 cursor-pointer select-none"
@@ -211,8 +211,7 @@
                   <td class="whitespace-nowrap px-2 py-2 text-sm text-gray-900"><%= message.message_type || '&mdash;'.html_safe %></td>
                   <td class="px-2 py-2 text-sm text-gray-500"></td>
                 </tr>
-                <% message.objects.each do |message_object| %>
-                  <% filepaths = @export_filepaths.fetch(message_object, []) %>
+                <% message_objects.each do |message_object, filepaths| %>
                   <tr>
                     <td class="whitespace-nowrap py-2 pl-4 pr-3 text-sm text-gray-500 sm:pl-0"></td>
                     <td class="px-2 py-2 text-sm font-medium text-gray-900 cursor-pointer select-none"
