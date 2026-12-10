@@ -337,6 +337,16 @@ module MessageThreads
         assert_select "button[formaction='#{start_path}']", count: 1
       end
 
+      test 'copy of an export of another user is not found' do
+        other_export = Export.create!(user: users(:basic_two), message_thread_ids: [message_threads(:ssd_main_general).id], settings: { 'summary' => true })
+
+        assert_no_difference -> { Export.count } do
+          assert_raises(ActiveRecord::RecordNotFound) do
+            post :copy, params: { export_id: other_export.id }
+          end
+        end
+      end
+
       test 'copy creates a new export with the same settings and the threads the user can still see' do
         visible_thread = message_threads(:ssd_main_general)
         @export.update!(message_thread_ids: [visible_thread.id, message_threads(:solver_main_general_agenda).id])

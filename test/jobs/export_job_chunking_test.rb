@@ -104,6 +104,21 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     end
   end
 
+  test "retrying a discarded first chunk from the GoodJob dashboard leaves the export failed" do
+    create_export("summary" => true, "pdf" => true)
+    stub_pdf_visualization(->(calls) { calls.size <= 3 ? nil : "pdf-bytes" })
+    assert_raises(ExportJob::PdfVisualizationFailed) { run_export }
+
+    with_download_events do |published|
+      ExportJob.perform_now(@export.reload)
+      perform_enqueued_jobs while enqueued_jobs.any?
+
+      assert_not File.exist?(@export.storage_path)
+      assert_empty published
+      assert_equal 0, finished_count
+    end
+  end
+
   test "a notification failure after finalization does not overwrite the complete zip on retry" do
     create_export("summary" => true)
     ExportJob.new.perform(@export, offset: 0, batch_size: 1)
