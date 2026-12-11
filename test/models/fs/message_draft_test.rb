@@ -255,6 +255,19 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     assert_not_includes message_draft.form_object.tags, tags(:accountants_signers_signature_requested)
   end
 
+  test "validate_and_process requests signature from the only owner even if they belong to another user's personal group" do
+    draft = messages(:fs_accountants_outbox)
+    owner = users(:accountants_basic)
+    owner.groups << draft.tenant.signer_group
+    owner.groups << groups(:accountants_user2_group)
+    api_connections(:fs_api_connection1).update!(owner: owner)
+
+    draft.validate_and_process
+
+    assert_includes draft.form_object.tags.reload, tags(:accountants_basic_user_signature_requested)
+    assert_not_includes draft.form_object.tags, tags(:accountants_signers_signature_requested)
+  end
+
   test "validate_and_process requests signature from signer group if the box has a single api connection without owner even with a single signer in tenant" do
     message_draft = messages(:fs_accountants_outbox)
     users(:accountants_basic).groups << tenants(:accountants).signer_group
@@ -284,6 +297,18 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     message_draft.validate_and_process
 
     assert_includes message_draft.form_object.tags.reload, tags(:accountants_signers_signature_requested)
+  end
+
+  test "author mode addresses the author only if they can sign" do
+    draft = messages(:fs_accountants_outbox)
+    draft.tenant.update!(signature_request_mode: "author")
+    signer_group = draft.tenant.signer_group
+    signer_group.users << draft.author
+
+    assert_equal draft.author.signature_requested_from_tag, draft.signature_target_group.signature_requested_from_tag
+
+    draft.author = users(:accountants_user2)
+    assert_equal signer_group.signature_requested_from_tag, draft.signature_target_group.signature_requested_from_tag
   end
 
   test "signable_by? returns false for a signer who does not own the single api connection of the box" do
@@ -337,6 +362,34 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     assert message_draft.signable_by?(user)
   end
 
+  test "a draft awaiting signature can be signed while its only shared connection is active" do
+    draft = messages(:fs_accountants_draft_uzmujv14_with_attachment)
+    signer = users(:accountants_basic)
+    signer.groups << draft.tenant.signer_group
+    draft.form_object.add_signature_requested_from_group(signer.user_group)
+    box_connection = draft.box.boxes_api_connections.sole
+    assert_nil box_connection.api_connection.owner
+
+    assert_not draft.submittable?
+    assert draft.signable_by?(signer)
+
+    box_connection.update!(active: false)
+    assert_not draft.signable_by?(signer)
+
+    box_connection.update!(active: true)
+    assert draft.signable_by?(signer)
+  end
+
+  test "an inactive personal connection does not prevent using the only active shared connection" do
+    draft = messages(:fs_accountants_outbox)
+    signer = users(:accountants_basic)
+    signer.groups << draft.tenant.signer_group
+    draft.box.boxes_api_connections.create!(api_connection: api_connections(:fs_api_connection5), active: false)
+
+    assert draft.signable_by?(signer)
+    assert_equal api_connections(:fs_api_connection1), draft.find_api_connection_for_submission
+  end
+
   test "signable_by? returns false for a signer without own api connection if the box has multiple connections including one without owner" do
     user = users(:accountants_basic)
     user.groups << user.tenant.signer_group
@@ -366,12 +419,13 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     assert_not message_draft.signable_by?(user)
   end
 
-  test "signer_groups contains only user groups of signers who own an api connection of the box" do
+  test "signer_groups contains only user groups of signers who own an active api connection of the box" do
     users(:accountants_basic).groups << tenants(:accountants).signer_group
     users(:accountants_user2).groups << tenants(:accountants).signer_group
     api_connections(:fs_api_connection1).update!(owner: users(:accountants_user2))
 
     message_draft = messages(:fs_accountants_draft_uzmujv14_with_attachment)
+    message_draft.box.boxes_api_connections.create!(api_connection: api_connections(:fs_api_connection4), active: false)
 
     assert_equal [groups(:accountants_user2_group)], message_draft.signer_groups
   end

@@ -179,13 +179,17 @@ class Fs::MessageDraft < MessageDraft
   end
 
   def find_api_connection_for_submission
-    return box.api_connection if single_api_connection_without_owner?
+    connection = shared_api_connection
+    return connection if connection
 
-    raise I18n.t("activerecord.errors.models.fs/message_draft.multiple_signatures") if form_object.tags.where(type: "SignedByTag").count > 1
+    signatures = form_object.tags.where(type: "SignedByTag")
+    raise I18n.t("activerecord.errors.models.fs/message_draft.multiple_signatures") if signatures.many?
 
-    signed_by = form_object.tags.where(type: "SignedByTag")&.first&.owner
-
-    return box.api_connections.active.find_by(owner: signed_by) if signed_by && box.api_connections.active.find_by(owner: signed_by)
+    signed_by = signatures.first&.owner
+    if signed_by
+      connection = box.api_connections.active.find_by(owner: signed_by)
+      return connection if connection
+    end
 
     raise I18n.t("activerecord.errors.models.fs/message_draft.signer_not_allowed_to_submit")
   end
@@ -223,28 +227,23 @@ class Fs::MessageDraft < MessageDraft
 
   def signable_by?(user)
     return false unless user&.signer?
-    return true if single_api_connection_without_owner?
 
-    box.api_connections.active.exists?(owner: user)
+    shared_api_connection? || api_connection_with_owner?(user)
   end
 
   def signer_groups
-    return super if single_api_connection_without_owner?
+    return super if shared_api_connection?
 
-    signers.map(&:user_group)
+    owner_ids = box.api_connections.active.select(:owner_id)
+    tenant.signer_group.users.where(id: owner_ids).filter_map(&:user_group)
   end
 
   def signature_target_group
-    tenant = thread.box.tenant
-    sole_signer = find_sole_signer
+    groups = signer_groups
+    return groups.first if groups.one?
+    return author.user_group if tenant.signature_request_mode == 'author' && signable_by?(author)
 
-    if sole_signer
-      sole_signer
-    elsif tenant.signature_request_mode == 'author' && signable_by?(author)
-      author
-    else
-      tenant.signer_group
-    end
+    tenant.signer_group
   end
 
   def validate_and_process
@@ -331,18 +330,16 @@ class Fs::MessageDraft < MessageDraft
     end
   end
 
-  def single_api_connection_without_owner?
-    box.api_connections.one? && box.api_connections.exists?(owner: nil)
+  def shared_api_connection
+    connections = box.api_connections.active.take(2)
+    connections.first if connections.one? && connections.first.owner_id.nil?
   end
 
-  def signers
-    tenant.signer_group.users.select { |user| signable_by?(user) }
+  def shared_api_connection?
+    shared_api_connection.present?
   end
 
-  def find_sole_signer
-    return if single_api_connection_without_owner?
-
-    candidates = signers
-    candidates.first if candidates.one?
+  def api_connection_with_owner?(user)
+    box.api_connections.active.exists?(owner: user)
   end
 end
