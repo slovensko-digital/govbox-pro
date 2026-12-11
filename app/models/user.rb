@@ -21,8 +21,8 @@ class User < ApplicationRecord
 
   belongs_to :tenant
 
-  has_one :draft_tag, foreign_key: :owner_id
-  has_one :author_tag, foreign_key: :owner_id
+  has_one :draft_tag, foreign_key: :owner_id, dependent: :destroy
+  has_one :author_tag, foreign_key: :owner_id, dependent: :destroy
   has_many :group_memberships, dependent: :destroy
   has_many :groups, through: :group_memberships
   has_many :user_groups, -> { where(type: "UserGroup") }, through: :group_memberships, source: :group
