@@ -38,6 +38,18 @@ Ak potrebujete pridať prepojenie pre viaceré účty na Finančnej správe, kon
 Ak by ste na portáli Finančnej správy zmenili heslo k svojmu účtu, je potrebné aktualizovať aj heslo uložené v GovBox PRO.
 :::
 
+## Keď prihlásenie na Finančnú správu zlyhá
+
+Ak Finančná správa odmietne uložené prihlasovacie údaje, napríklad po zmene hesla na portáli, GovBox PRO zobrazí upozornenie v zozname správ všetkým používateľom organizácie.
+
+Administrátor v upozornení klikne na názov prepojenia, zadá nové heslo a klikne na **"Uložiť"**. GovBox PRO sa hneď prihlási na Finančnú správu a keď prihlásenie prejde, upozornenie zmizne.
+
+![Upozornenie pre administrátora](../../assets/images/fs/login-failed-admin.png)
+
+Ostatní používatelia vidia výzvu, aby kontaktovali administrátora.
+
+![Upozornenie pre ostatných používateľov](../../assets/images/fs/login-failed-user.png)
+
 ## Vlastník prepojenia
 
 Každé prepojenie používa prihlasovacie údaje jedného účtu na portáli Finančnej správy. Administrátor systému GovBox PRO môže prepojeniu nastaviť aj **vlastníka**, teda používateľa GovBox PRO, ktorému tento účet na portáli FS patrí.

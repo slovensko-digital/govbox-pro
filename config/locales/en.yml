@@ -44,7 +44,9 @@ en:
           attributes:
             base:
               empty_selection: "At least one export option must be selected"
+              empty_message_formats: "Select the original format or PDF to export messages"
               invalid_date_range: "\"From\" date must be before \"To\" date"
+              started: "The export has already been started and its settings cannot be changed. Create a new export for other settings."
         message:
           limit_exceeded: 'Limit of %{limit} messages exceeded'
           remaining_limit: 'Messages cannot be uploaded. You only have %{remaining} messages left until the limit of %{limit}'
@@ -60,6 +62,7 @@ en:
   exports:
     flash:
       started: "Export started."
+      already_started: "The export has already been started. Create a new export for other settings."
       updated: "Export settings saved."
   sessions:
     tenant_inactive: "Tenant is not active"

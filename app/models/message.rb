@@ -47,6 +47,12 @@ class Message < ApplicationRecord
   scope :outbox, -> { where(outbox: true) }
   scope :inbox, -> { not_drafts.where.not(outbox: true) }
   scope :delivered_between, ->(from, to) { where(delivered_at: from.beginning_of_day..to.end_of_day) }
+  # FS visualizations take hundreds of kilobytes per message, so code that loads many messages at once
+  # leaves them out and only learns whether one is present (see #html_visualization_present?).
+  scope :without_html_visualization, -> {
+    select(column_names.excluding("html_visualization").map { |column| arel_table[column] })
+      .select(Arel.sql("#{quoted_table_name}.html_visualization ~ '[^[:space:]]' AS html_visualization_present"))
+  }
 
   after_update_commit ->(message) { EventBus.publish(:message_changed, message) }
   after_destroy_commit ->(message) { EventBus.publish(:message_destroyed, message) }
@@ -105,6 +111,10 @@ class Message < ApplicationRecord
     metadata&.dig("template_id").present?
   end
 
+  def prepare_html_visualization_for_display
+    box.prepare_html_visualization_for_display(self)
+  end
+
   def authorizable_delivery_notification?
     metadata["delivery_notification"] && !metadata["authorized"] && Time.parse(metadata.dig("delivery_notification", "delivery_period_end_at")) > Time.now
   end
@@ -136,6 +146,10 @@ class Message < ApplicationRecord
 
   def message_type
     metadata['fs_message_type'] || metadata['edesk_class']
+  end
+
+  def html_visualization_present?
+    has_attribute?(:html_visualization_present) ? self[:html_visualization_present] == true : html_visualization.present?
   end
 
   def update_html_visualization

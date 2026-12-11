@@ -14,6 +14,7 @@ class MessageThreadsController < ApplicationController
     authorize MessageThread
 
     @sticky_note = Current.user.sticky_note
+    @fs_api_connection_editable = fs_api_connection_editable?(@sticky_note)
   end
 
   def show
@@ -111,6 +112,13 @@ class MessageThreadsController < ApplicationController
   end
 
   private
+
+  def fs_api_connection_editable?(sticky_note)
+    return false unless sticky_note&.note_type == "fs_authentication_failed"
+
+    api_connection = Current.tenant.api_connections.find_by(id: sticky_note.data["api_connection_id"])
+    api_connection.present? && policy([:admin, api_connection]).edit?
+  end
 
   def set_unconfigured_fs_api_connections
     @unconfigured_fs_api_connections = Current.tenant.api_connections.where(type: "Fs::ApiConnection").select do |api_connection|

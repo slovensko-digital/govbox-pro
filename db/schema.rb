@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_23_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_140100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -207,6 +207,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_23_090000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "settings", default: {}, null: false
+    t.jsonb "parts", default: {}, null: false
+    t.datetime "finalized_at"
+    t.datetime "started_at"
+    t.datetime "failed_at"
     t.index ["user_id"], name: "index_exports_on_user_id"
   end
 
@@ -336,6 +340,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_23_090000) do
     t.uuid "process_id"
     t.interval "duration"
     t.index ["active_job_id", "created_at"], name: "index_good_job_executions_on_active_job_id_and_created_at"
+    t.index ["created_at"], name: "index_good_job_executions_on_created_at"
     t.index ["process_id", "created_at"], name: "index_good_job_executions_on_process_id_and_created_at"
     t.index ["scheduled_at"], name: "index_good_job_executions_on_scheduled_at"
   end
@@ -454,6 +459,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_23_090000) do
     t.datetime "updated_at", null: false
     t.string "type", null: false
     t.boolean "all_boxes_permission", default: false, null: false
+    t.boolean "can_manage_access_tags", default: false, null: false
     t.index ["tenant_id"], name: "index_groups_on_tenant_id"
   end
 

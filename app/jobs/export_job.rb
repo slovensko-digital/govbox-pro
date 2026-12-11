@@ -3,6 +3,24 @@ require 'axlsx'
 class ExportJob < ApplicationJob
   include GoodJob::ActiveJobExtensions::Concurrency
 
+  SUMMARY_PATH = 'sumar.xlsx'
+
+  REPLACEMENT_MAPPINGS = {
+    "{{ schranka.nazov }}" => -> (o) { sanitize_path_component(o.message.thread.box.name) },
+    "{{ schranka.oficialny_nazov }}" => -> (o) { sanitize_path_component(o.message.thread.box.official_name) },
+    "{{ schranka.export_nazov }}" => -> (o) { sanitize_path_component(o.message.export_metadata_box_name.presence || o.message.thread.box.export_name) },
+    "{{ schranka.dic }}" => -> (o) { o.message.thread.box.settings["dic"] },
+    "{{ vlakno.id }}" => ->(o) { o.message.thread.id },
+    "{{ vlakno.nazov }}" => ->(o) { sanitize_path_component(o.message.thread.title) },
+    "{{ vlakno.obdobie }}" => ->(o) { sanitize_path_component(o.message.thread.metadata["period"]) if o.message.thread.metadata&.dig("period") },
+    "{{ vlakno.formular }}" => ->(o) { sanitize_path_component(form_name(o)) },
+    "{{ vlakno.formular_bez_verzie }}" => ->(o) { sanitize_path_component(form_name(o, include_version: false)) },
+    "{{ vlakno.datum_podania }}" => ->(o) { o.message.thread.messages.outbox&.first&.delivered_at&.to_date },
+    "{{ vlakno.datum_dorucenia }}" => ->(o) { o.message.delivered_at.to_date },
+    "{{ sprava.id }}" => ->(o) { o.message.id },
+    "{{ subor.nazov }}" => ->(o) { sanitize_path_component(MessageObjectHelper.displayable_name(o)) }
+  }.freeze
+
   good_job_concurrency_rule(
     label: "ExportJob",
     apply_label: true,
@@ -16,82 +34,41 @@ class ExportJob < ApplicationJob
 
   after_discard do |job, _error|
     export = job.arguments.first
+    export.update_columns(failed_at: Time.current, updated_at: Time.current)
+    cleanup_parts(export, reset_finalized: true)
+    FileUtils.rm_f("#{export.storage_path}.tmp")
     export.user.notifications.create!(type: Notifications::ExportFailed, export: export)
   end
 
   queue_as :default
 
-  def perform(export)
-    file_paths = []
+  THREADS_PER_BATCH = 25
 
-    export_content = ::Zip::OutputStream.write_buffer do |zip|
-      if export.settings.dig("messages")
-        export.message_threads.each do |message_thread|
-          export.filtered_messages(message_thread).includes(:thread).each do |message|
-            message.objects.each do |object|
-              prepare_original_object(object, export: export, zip: zip, file_paths: file_paths)
-              prepare_pdf_object(object, export: export, zip: zip, file_paths: file_paths) if export.settings["pdf"]
+  def perform(export, offset: 0, batch_size: THREADS_PER_BATCH)
+    # A discarded chunk retried from the GoodJob dashboard would finish the export without the chunks before it
+    return if export.failed_at?
+    return finalize_export(export) if export.finalized_at?
 
-              EventBus.publish(:message_object_downloaded, object)
-            end
-          end
-        end
-      end
+    if export.settings['messages']
+      thread_ids = export.message_thread_ids.uniq.sort
+      batch_ids = thread_ids[offset, batch_size] || []
+      build_part(export, batch_ids, offset) if batch_ids.any?
 
-      prepare_summary(export: export, zip: zip) if export.settings.dig("summary")
+      return ExportJob.set(job_context: :medium).perform_later(export, offset: offset + batch_size, batch_size: batch_size) if offset + batch_size < thread_ids.size
     end
 
-    FileStorage.new.store("exports", export.file_name, export_content.string.force_encoding("UTF-8"))
-
-    export.user.notifications.create!(
-      type: Notifications::ExportFinished,
-      export: export
-    )
+    finalize_export(export)
   end
 
-  def prepare_original_object(object, export:, zip:, file_paths:)
-    file_path = unique_path_within_export(object, export: export, other_file_names: file_paths)
-    return unless file_path
-
-    zip.put_next_entry(file_path)
-    zip.write(object.content)
-    file_paths << file_path
-  end
-
-  def prepare_pdf_object(object, export:, zip:, file_paths:)
-    if object.nested_message_objects.any?
-      prepare_nested_print_objects(object, export: export, zip: zip, file_paths: file_paths)
-    else
-      return unless object.downloadable_as_pdf?
-
-      pdf_content = pdf_visualization(object)
-
-      file_path = unique_path_within_export(object, export: export, other_file_names: file_paths, pdf: true)
-      return unless file_path
-
-      zip.put_next_entry(file_path)
-      zip.write(pdf_content)
-      file_paths << file_path
+  def write_object(object, export:, zip:, used_paths:)
+    written = false
+    each_object_file(object, export: export, used_paths: used_paths) do |path, source, render_pdf|
+      content = render_pdf ? pdf_visualization(source) : source.content
+      zip.put_next_entry(path)
+      zip.write(content)
+      written = true
     end
-  end
-
-  def prepare_nested_print_objects(object, export:, zip:, file_paths:)
-    object.nested_message_objects.each do |nested_message_object|
-      next unless nested_message_object.pdf? || nested_message_object.downloadable_as_pdf?
-
-      pdf_content = if nested_message_object.pdf?
-                      nested_message_object.content
-                    else
-                      pdf_visualization(nested_message_object)
-                    end
-
-      file_path = unique_path_within_export(object, export: export, other_file_names: file_paths, pdf: true)
-      next unless file_path
-
-      zip.put_next_entry(file_path)
-      zip.write(pdf_content)
-      file_paths << file_path
-    end
+    written
   end
 
   def pdf_visualization(object)
@@ -102,8 +79,66 @@ class ExportJob < ApplicationJob
     "Unable to prepare PDF visualization for #{object.class.name} ID #{object.id}"
   end
 
+  # [[thread, [[message, [[object, paths], ...]], ...]], ...] in the order of the ZIP. Messages are
+  # loaded without their HTML visualizations, so previewing thousands of them stays cheap.
+  def preview(export, message_threads:)
+    used_paths = reserved_paths(export)
+    each_thread_with_messages(export, message_threads: message_threads, html_visualization: false).map do |thread, messages|
+      [thread, messages.map do |message|
+        [message, message.objects.sort_by(&:id).map do |object|
+          [object, each_object_file(object, export: export, used_paths: used_paths).map { |path, _, _| path }]
+        end]
+      end]
+    end
+  end
+
+  def export_object_filepath(object, export:, pdf: false, other_file_names: [])
+    thread = object.message.thread
+    type = object.message.message_type
+    settings = export.settings
+    form = thread.box.export_form(thread)&.slug if settings['by_form'].present?
+    default_template = settings.dig("templates", "default").presence || Export::DEFAULT_TEMPLATE
+
+    if settings.dig('by_type', type).present?
+      template = settings.dig("templates", type).presence || default_template
+    elsif settings.dig('by_form', form).present?
+      template = settings.dig("templates", form).presence || default_template
+    elsif settings['default'].present?
+      template = default_template
+    else
+      return nil
+    end
+
+    out = template.dup
+    REPLACEMENT_MAPPINGS.each do |key, value_function|
+      out.gsub!(key) { value_function.call(object) }
+    end
+
+    out.gsub!(/\.\.\//, '')
+    base = out.sub(/^\/+/, '')
+    original_extension = File.extname(MessageObjectHelper.displayable_name(object))
+    extension = pdf ? '.pdf' : original_extension
+    path_without_extension = base.delete_suffix(original_extension)
+    path = "#{path_without_extension}#{extension}"
+    suffix = 0
+    while other_file_names.include?(path)
+      suffix += 1
+      path = "#{path_without_extension} (#{suffix})#{extension}"
+    end
+    path
+  end
+
+  def self.form_name(object, include_version: true)
+    thread = object.message.thread
+    thread.box.export_form(thread)&.short_name(include_version: include_version)
+  end
+
+  def self.sanitize_path_component(value)
+    value.to_s.gsub("/", "-").gsub("\\", "-")
+  end
+
   def prepare_summary(export:, zip:)
-    messages = export.message_threads.flat_map { |t| export.filtered_messages(t).to_a }
+    messages = export.message_threads.flat_map { |t| export.filtered_messages(t).without_html_visualization.to_a }
 
     headers = messages
               .flat_map(&:export_summary)
@@ -125,24 +160,148 @@ class ExportJob < ApplicationJob
         end
       end
 
-      zip.put_next_entry('sumar.xlsx')
+      zip.put_next_entry(SUMMARY_PATH)
       zip.write(p.to_stream.read)
     end
   end
 
-  def unique_path_within_export(object, export:, other_file_names:, pdf: false)
-    path = export.export_object_filepath(object)
-    return unless path
+  private
 
-    object_name = MessageObjectHelper.displayable_name(object)
+  def reserved_paths(export)
+    export.settings['summary'] ? Set[SUMMARY_PATH] : Set.new
+  end
 
-    extension = pdf ? ".pdf" : File.extname(object_name)
-    path_without_extension = path.delete_suffix(File.extname(object_name))
-    path_with_extension = "#{path_without_extension}#{extension}"
+  def each_object_file(object, export:, used_paths:)
+    return enum_for(__method__, object, export: export, used_paths: used_paths) unless block_given?
 
-    return path_with_extension unless path_with_extension.in?(other_file_names)
+    originals = export.settings_object.originals
+    if originals
+      path = export_object_filepath(object, export: export, other_file_names: used_paths)
+      return unless path
+      yield path, object, false
+      used_paths << path
+    end
+    return unless export.settings['pdf']
+    return if originals && object.pdf?
 
-    matches_count = other_file_names.count { |name| /#{Regexp.escape(path_without_extension)}( \(\d+\))?#{Regexp.escape(extension)}/ =~ name }
-    "#{path_without_extension} (#{matches_count})#{extension}"
+    sources = object.nested_message_objects.sort_by(&:id).presence || [object]
+    sources.each do |source|
+      next unless source.pdf? || source.downloadable_as_pdf?
+
+      path = export_object_filepath(object, export: export, pdf: true, other_file_names: used_paths)
+      next unless path
+      yield path, source, !source.pdf?
+      used_paths << path
+    end
+  end
+
+  # The export itself renders PDFs from HTML visualizations, so only the preview leaves them out.
+  def each_thread_with_messages(export, message_threads:, html_visualization: true)
+    return enum_for(__method__, export, message_threads: message_threads, html_visualization: html_visualization) unless block_given?
+    return unless export.settings['messages']
+
+    message_threads.reorder(:id).each do |thread|
+      messages = export.filtered_messages(thread).includes(:objects).order(:delivered_at, :id)
+      yield thread, (html_visualization ? messages : messages.without_html_visualization)
+    end
+  end
+
+  def each_export_object(export, message_threads: export.message_threads)
+    each_thread_with_messages(export, message_threads: message_threads) do |_thread, messages|
+      messages.each do |message|
+        message.objects.sort_by(&:id).each { |object| yield object }
+      end
+    end
+  end
+
+  def parts_dir(export)
+    Rails.root.join("storage", "exports", "tmp", "export-#{export.id}").to_s
+  end
+
+  def part_path(export, offset)
+    File.join(parts_dir(export), "part-#{offset}.zip")
+  end
+
+  def cleanup_parts(export, reset_finalized: false)
+    FileUtils.rm_rf(parts_dir(export))
+    updates = {}
+    updates[:parts] = {} if export.parts.any?
+    updates[:finalized_at] = nil if reset_finalized && export.finalized_at?
+    export.update_columns(updates.merge(updated_at: Time.current)) if updates.any?
+  end
+
+  def build_part(export, batch_ids, offset)
+    part_path = part_path(export, offset)
+    tmp_path = "#{part_path}.tmp"
+    FileUtils.mkdir_p(File.dirname(part_path))
+
+    used_paths = reserved_paths(export)
+    export.parts.each do |part_offset, part|
+      used_paths.merge(part["file_paths"] || []) if part_offset.to_i < offset
+    end
+    seed_count = used_paths.size
+    object_ids = []
+
+    ::Zip::OutputStream.open(tmp_path) do |zip|
+      each_export_object(export, message_threads: export.message_threads.where(id: batch_ids)) do |object|
+        object_ids << object.id if write_object(object, export: export, zip: zip, used_paths: used_paths)
+      end
+    end
+
+    if object_ids.any?
+      FileUtils.mv(tmp_path, part_path)
+      export.update_columns(
+        parts: export.parts.merge(
+          offset.to_s => {
+            "object_ids" => object_ids.uniq,
+            "file_paths" => used_paths.to_a.drop(seed_count)
+          }
+        ),
+        updated_at: Time.current
+      )
+    else
+      FileUtils.rm_f(tmp_path)
+    end
+  end
+
+  def finalize_export(export)
+    unless export.finalized_at?
+      final_tmp_path = "#{export.storage_path}.tmp"
+      FileUtils.mkdir_p(File.dirname(export.storage_path))
+
+      ::Zip::OutputStream.open(final_tmp_path) do |zip|
+        export.parts.keys.map(&:to_i).sort.each do |offset|
+          ::Zip::File.open(part_path(export, offset)) do |part_zip|
+            part_zip.each { |entry| zip.copy_raw_entry(entry) }
+          end
+        end
+
+        prepare_summary(export: export, zip: zip) if export.settings['summary']
+      end
+
+      FileUtils.mv(final_tmp_path, export.storage_path)
+      export.update_columns(finalized_at: Time.current, updated_at: Time.current)
+    end
+
+    publish_download_events(export)
+    cleanup_parts(export)
+
+    Notifications::ExportFinished.find_or_create_by!(user: export.user, export: export)
+  end
+
+  def publish_download_events(export)
+    remaining = export.parts.dup
+
+    remaining.keys.map(&:to_i).sort.each do |offset|
+      key = offset.to_s
+      object_ids = remaining.dig(key, "object_ids") || []
+
+      MessageObject.where(id: object_ids).find_each do |object|
+        EventBus.publish(:message_object_downloaded, object)
+      end
+
+      remaining.delete(key)
+      export.update_columns(parts: remaining, updated_at: Time.current)
+    end
   end
 end

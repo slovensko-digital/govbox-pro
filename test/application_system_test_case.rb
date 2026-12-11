@@ -21,6 +21,20 @@ module StaleNodeFix
 end
 Selenium::WebDriver::Remote::Response.prepend(StaleNodeFix)
 
+# Capybara clears cookies after every test with Storage.clearDataForOrigin for
+# origin "*". Chrome 158 rejects "*" as an invalid URL, so the reset fails and the
+# next test starts in the previous test's session. Clear the app's origin instead.
+module ClearStorageOriginFix
+  def execute_cdp(cmd, params = {})
+    if cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+      params = params.merge(origin: Capybara.current_session.server.base_url)
+    end
+    super
+  end
+end
+require "capybara/selenium/driver"
+Capybara::Selenium::Driver::ChromeDriver.prepend(ClearStorageOriginFix)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   driver = ENV['DRIVER'] ? ENV['DRIVER'].to_sym : :headless_chrome
   driven_by :selenium, using: driver, screen_size: [1400, 1400]
