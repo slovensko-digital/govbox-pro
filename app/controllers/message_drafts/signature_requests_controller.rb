@@ -5,6 +5,7 @@ module MessageDrafts
     def edit
       authorize MessageObjectsTag
 
+      signers_scope = self.signers_scope.load
       @signers_changes = RelationChanges::Signers.new(
         signers_scope: signers_scope,
         assignments: RelationChanges::Signers.build_signature_requested_assignments(
@@ -46,13 +47,20 @@ module MessageDrafts
     end
 
     def signers_scope
-      signer_groups_ids = (Current.tenant.signer_group.users.map(&:user_group) + [Current.tenant.signer_group]).map(&:id)
-      Current.tenant.groups.where(id: signer_groups_ids).order(name: :asc)
-    end
+      tenant = Current.tenant
+      # already requested signers are kept so that their requests can be removed
+      assigned_tags = MessageObjectsTag.where(message_object: @message_objects)
+      requests = tenant.signature_requested_from_tags.where(id: assigned_tags.select(:tag_id))
 
-    def signer_scope
-      signer_groups_ids = (Current.tenant.signer_group.users.map(&:user_group) + [Current.tenant.signer_group]).map(&:id)
-      Current.tenant.groups.where(id: signer_groups_ids).order(:name)
+      personal_recipients = tenant.users.where(id: requests.select(:owner_id))
+      personal_groups = tenant.user_groups.joins(:users).merge(personal_recipients)
+      group_requests = requests.where(owner_id: nil)
+      signer_group = SignerGroup.where(tenant_id: group_requests.select(:tenant_id)).limit(1)
+
+      requested = tenant.groups.where(id: personal_groups.select(:id)).or(tenant.groups.where(id: signer_group))
+      eligible = tenant.groups.where(id: @message_draft.signer_groups.map(&:id))
+
+      eligible.or(requested).order(:name)
     end
 
     def set_message_objects
