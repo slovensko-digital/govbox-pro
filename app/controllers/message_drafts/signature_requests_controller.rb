@@ -53,13 +53,11 @@ module MessageDrafts
       requests = tenant.signature_requested_from_tags.where(id: assigned_tags.select(:tag_id))
 
       personal_recipients = tenant.users.where(id: requests.select(:owner_id))
-      personal_memberships = GroupMembership.where(user: personal_recipients, group: UserGroup.all)
-      # User#user_group takes the first personal group in primary key order.
-      personal_groups = UserGroup.where(id: personal_memberships.group(:user_id).select("MIN(group_id)"))
+      personal_groups = tenant.user_groups.joins(:users).merge(personal_recipients)
       group_requests = requests.where(owner_id: nil)
       signer_group = SignerGroup.where(tenant_id: group_requests.select(:tenant_id)).limit(1)
 
-      requested = tenant.groups.where(id: personal_groups).or(tenant.groups.where(id: signer_group))
+      requested = tenant.groups.where(id: personal_groups.select(:id)).or(tenant.groups.where(id: signer_group))
       eligible = tenant.groups.where(id: @message_draft.signer_groups.map(&:id))
 
       eligible.or(requested).order(:name)

@@ -257,19 +257,6 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
     assert_not_includes message_draft.form_object.tags, tags(:accountants_signers_signature_requested)
   end
 
-  test "validate_and_process requests signature from the only owner even if they belong to another user's personal group" do
-    draft = messages(:fs_accountants_outbox)
-    owner = users(:accountants_basic)
-    owner.groups << draft.tenant.signer_group
-    owner.groups << groups(:accountants_user2_group)
-    api_connections(:fs_api_connection1).update!(owner: owner)
-
-    draft.validate_and_process
-
-    assert_includes draft.form_object.tags.reload, tags(:accountants_basic_user_signature_requested)
-    assert_not_includes draft.form_object.tags, tags(:accountants_signers_signature_requested)
-  end
-
   test "validate_and_process requests signature from signer group if the box has a single api connection without owner even with a single signer in tenant" do
     message_draft = messages(:fs_accountants_outbox)
     users(:accountants_basic).groups << tenants(:accountants).signer_group

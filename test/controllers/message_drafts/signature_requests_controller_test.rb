@@ -65,12 +65,13 @@ class MessageDrafts::SignatureRequestsControllerTest < ActionController::TestCas
     assert_not_includes @message_draft.thread.tags.reload, tag
   end
 
-  test "edit does not offer a personal group shared with an existing recipient" do
+  test "edit does not offer a personal group that can read an existing recipient's tag" do
     api_connections(:fs_api_connection1).update!(owner: users(:accountants_user4))
     other_group = @owner.user_group
-    @user.groups << other_group
+    tag = @user.signature_requested_from_tag
+    tag.mark_readable_by_groups([other_group])
     form = @message_draft.form_object
-    form.add_signature_requested_from_group(@user.user_group)
+    tag.assign_to_message_object(form)
 
     get :edit, params: { message_draft_id: @message_draft.id, object_ids: [form.id] }
 

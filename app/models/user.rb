@@ -25,7 +25,7 @@ class User < ApplicationRecord
   has_one :author_tag, foreign_key: :owner_id
   has_many :group_memberships, dependent: :destroy
   has_many :groups, through: :group_memberships
-  has_many :user_groups, -> { where(type: "UserGroup").order(:id) }, through: :group_memberships, source: :group
+  has_many :user_groups, -> { where(type: "UserGroup") }, through: :group_memberships, source: :group
   has_many :own_tags, class_name: 'Tag', inverse_of: :owner, foreign_key: :owner_id, dependent: :nullify
   has_many :message_drafts, foreign_key: :author_id, dependent: :destroy
   has_many :messages, foreign_key: :author_id, dependent: :nullify
@@ -59,7 +59,7 @@ class User < ApplicationRecord
   end
 
   def user_group
-    user_groups.first
+    user_groups.take
   end
 
   def accessible_tags

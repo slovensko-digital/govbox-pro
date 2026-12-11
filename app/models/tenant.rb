@@ -27,6 +27,7 @@ class Tenant < ApplicationRecord
   has_one :admin_group
   has_many :groups, dependent: :destroy
   has_many :custom_groups
+  has_many :user_groups
 
   has_many :message_templates, dependent: :destroy
 
