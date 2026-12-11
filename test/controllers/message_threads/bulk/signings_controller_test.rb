@@ -1,8 +1,11 @@
 require 'test_helper'
+require 'active_record/testing/query_assertions'
 
 module MessageThreads
   module Bulk
     class SigningsControllerTest < ActionController::TestCase
+      include ActiveRecord::Assertions::QueryAssertions
+
       tests MessageThreads::Bulk::SigningsController
 
       setup do
@@ -41,6 +44,15 @@ module MessageThreads
 
         assert_redirected_to message_threads_path
         assert_equal "Vo vybraných vláknach sa nenašli žiadne dokumenty so žiadosťou na podpis", flash[:alert]
+      end
+
+      test 'update reports the signing result without querying the signing selection' do
+        assert_no_queries_match(/FROM "(?:message_threads|message_objects|tag_groups)"/) do
+          patch :update, params: { result: 'ok' }
+        end
+
+        assert_redirected_to message_threads_path
+        assert_equal I18n.t('signing.processed'), flash[:notice]
       end
     end
   end

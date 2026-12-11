@@ -244,7 +244,7 @@ class MessageDraft < Message
   end
 
   def signer_groups
-    tenant.signer_group.users.map(&:user_group) + [tenant.signer_group]
+    tenant.signer_group.users.preload(:user_groups).map(&:user_group) + [tenant.signer_group]
   end
 
   def signable_objects

@@ -1,8 +1,8 @@
 module MessageThreads
   module Bulk
     class SigningsController < ::ApplicationController
-      before_action :set_message_ids
-      before_action :set_message_objects
+      before_action :set_message_ids, only: %i[new start]
+      before_action :set_message_objects, only: %i[new start]
       before_action :redirect_on_no_signable_objects, only: %i[new start]
 
       include TurboReload

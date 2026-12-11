@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "active_record/testing/query_assertions"
 
 class Fs::MessageDraftTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
+  include ActiveRecord::Assertions::QueryAssertions
   include ActionDispatch::TestProcess::FixtureFile
 
   test "create_and_validate_with_fs_form method schedules Fs::ValidateMessageDraftJob" do
@@ -276,6 +278,29 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
 
     assert_includes message_draft.form_object.tags.reload, tags(:accountants_signers_signature_requested)
     assert_not_includes message_draft.form_object.tags, users(:accountants_basic).signature_requested_from_tag
+  end
+
+  test "automatic group signature request on a shared connection skips personal signer group queries" do
+    message_draft = messages(:fs_accountants_outbox)
+    users(:accountants_basic).groups << tenants(:accountants).signer_group
+
+    assert_no_queries_match(/FROM "groups" INNER JOIN "group_memberships"/) do
+      message_draft.signature_target_group
+    end
+  end
+
+  test "automatic signature request loads personal signer groups in one batch for multiple owners" do
+    draft = messages(:fs_accountants_outbox)
+    signer_group = tenants(:accountants).signer_group
+    first_owner = users(:accountants_basic)
+    second_owner = users(:accountants_user2)
+    signer_group.users << [first_owner, second_owner]
+    api_connections(:fs_api_connection1).update!(owner: first_owner)
+    draft.box.api_connections << api_connections(:fs_api_connection2).tap { |connection| connection.update!(owner: second_owner) }
+
+    assert_no_queries_match(/FROM "groups" INNER JOIN "group_memberships".*WHERE "group_memberships"\."user_id" = /) do
+      draft.signature_target_group
+    end
   end
 
   test "validate_and_process requests signature from signer group if multiple owners of api connections of the box can sign" do
