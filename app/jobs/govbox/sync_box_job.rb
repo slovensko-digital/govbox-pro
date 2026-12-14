@@ -1,5 +1,13 @@
 module Govbox
   class SyncBoxJob < ApplicationJob
+    include GoodJob::ActiveJobExtensions::Concurrency
+
+    good_job_concurrency_rule(
+      label: -> { "Govbox::SyncBoxJob-#{arguments.first.id}" },
+      apply_label: true,
+      total_limit: 1
+    )
+
     def perform(box, upvs_client: UpvsEnvironment.upvs_client)
       raise unless box.is_a?(Upvs::Box)
       return unless box.syncable?
