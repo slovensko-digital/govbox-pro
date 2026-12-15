@@ -102,12 +102,24 @@ module Fs
       end
     end
 
-    test "raises temporary error for a bad gateway response that is not JSON" do
+    test "does not treat a bad gateway page from elsewhere as temporary error" do
       handler = auth_error_handler(status: 502, body: "<html><body>502 Bad Gateway</body></html>")
 
-      assert_raises(Fs::TemporaryError) do
+      error = assert_raises(StandardError) do
         Fs::Api.new(FS_API_URL, handler: handler).fetch_forms
       end
+
+      assert_not_kind_of Fs::TemporaryError, error
+    end
+
+    test "does not treat a bad gateway response with another message as temporary error" do
+      handler = auth_error_handler(status: 502, body: '{"message":"Bad gateway"}')
+
+      error = assert_raises(StandardError) do
+        Fs::Api.new(FS_API_URL, handler: handler).fetch_forms
+      end
+
+      assert_not_kind_of Fs::TemporaryError, error
     end
 
     test "maps raised bad gateway response to temporary error" do

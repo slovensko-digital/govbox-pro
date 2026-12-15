@@ -5,8 +5,9 @@ module Fs
 
   class Api
     AUTHENTICATION_ERROR_STATUSES = [401, 403].freeze
-    # FS API answers 502 when the FS does not answer, e.g. during its outage
+    # FS API answers 502 "Temporary PFS error: ..." when the FS does not answer, e.g. during its outage
     TEMPORARY_ERROR_STATUS = 502
+    TEMPORARY_ERROR_MESSAGE = "Temporary PFS error"
     HTTP_TIMEOUT = 900
     PDF_VISUALIZATION_TIMEOUT = 210
     DEFAULT_HANDLER = Faraday.new(request: { timeout: HTTP_TIMEOUT })
@@ -173,7 +174,12 @@ module Fs
     end
 
     def temporary_error_response?(response)
-      response_status(response) == TEMPORARY_ERROR_STATUS
+      return false unless response_status(response) == TEMPORARY_ERROR_STATUS
+
+      body = JSON.parse(response_body(response).to_s)
+      body.is_a?(Hash) && body["message"].to_s.start_with?(TEMPORARY_ERROR_MESSAGE)
+    rescue JSON::ParserError
+      false
     end
 
     def response_status(response)
