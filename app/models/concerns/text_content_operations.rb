@@ -7,7 +7,7 @@ module TextContentOperations
                       pdf_text_content
                     elsif xml?
                       # TODO: fix encoding when saving content to DB
-                      Nokogiri::XML(content, nil, 'UTF-8').to_s
+                      Nokogiri::XML(content, nil, 'UTF-8') { |config| config.huge }.to_s
                     end
   end
 

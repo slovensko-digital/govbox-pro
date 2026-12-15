@@ -20,6 +20,15 @@ class Upvs::MessageDraftTest < ActiveSupport::TestCase
     assert message_draft.valid?(:validate_data)
   end
 
+  test "stays valid for submission when its form has a text longer than 10 MB" do
+    message_draft = messages(:ssd_main_general_draft_two)
+    message_draft.form_object.message_object_datum.update!(
+      blob: %(<GeneralAgenda xmlns="http://schemas.gov.sk/form/App.GeneralAgenda/1.9"><subject>predmet</subject><text>#{"a" * 11.megabytes}</text></GeneralAgenda>)
+    )
+
+    assert message_draft.valid?(:validate_data)
+  end
+
   private
 
   def add_attachment(message_draft, size)
