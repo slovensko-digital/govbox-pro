@@ -1,6 +1,8 @@
 module Fs
   class BoxifyApiConnectionJob < ApplicationJob
     retry_on StandardError, attempts: 3
+    # outlast an FS outage of up to 8 hours
+    retry_on Fs::TemporaryError, wait: 30.minutes, attempts: 17
 
     def perform(api_connection)
       Box.transaction do

@@ -5,6 +5,8 @@ module Fs
 
   class Api
     AUTHENTICATION_ERROR_STATUSES = [401, 403].freeze
+    # FS API answers 502 when the FS does not answer, e.g. during its outage
+    TEMPORARY_ERROR_STATUS = 502
     HTTP_TIMEOUT = 900
     PDF_VISUALIZATION_TIMEOUT = 210
     DEFAULT_HANDLER = Faraday.new(request: { timeout: HTTP_TIMEOUT })
@@ -143,6 +145,7 @@ module Fs
     def request_url(method, path, *args, accept_negative: false)
       response = @handler.public_send(method, path, *args)
       raise AuthenticationError, response_body(response) if !accept_negative && authentication_error_response?(response)
+      raise TemporaryError, response_body(response) if !accept_negative && temporary_error_response?(response)
 
       structure = response.body.empty? ? nil : JSON.parse(response.body)
     rescue StandardError => error
@@ -161,11 +164,16 @@ module Fs
 
       response = error.response
       raise AuthenticationError, response_body(response) if authentication_error_response?(response)
+      raise TemporaryError, response_body(response) if temporary_error_response?(response)
       raise StandardError, response_body(response)
     end
 
     def authentication_error_response?(response)
       response_status(response).in?(AUTHENTICATION_ERROR_STATUSES)
+    end
+
+    def temporary_error_response?(response)
+      response_status(response) == TEMPORARY_ERROR_STATUS
     end
 
     def response_status(response)
