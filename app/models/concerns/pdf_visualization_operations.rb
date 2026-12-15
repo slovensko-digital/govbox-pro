@@ -79,10 +79,10 @@ module PdfVisualizationOperations
 
     def xml_unsigned_content
       document = Nokogiri::XML(unsigned_content) do |config|
-        config.noblanks
+        config.noblanks.huge
       end
       document = Nokogiri::XML(document.xpath('*:XMLDataContainer/*:XMLData/*').to_xml) do |config|
-        config.noblanks
+        config.noblanks.huge
       end if document.xpath('*:XMLDataContainer/*:XMLData').any?
 
       document

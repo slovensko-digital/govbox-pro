@@ -428,6 +428,28 @@ class MessageObjectTest < ActiveSupport::TestCase
     assert message_object.message.thread.tags.include?(user.tenant.signer_group.signature_requested_from_tag)
   end
 
+  test "xml_unsigned_content reads a form in XMLDataContainer with a text longer than 10 MB" do
+    message_object = message_objects(:ssd_main_general_draft_two_form)
+    message_object.update!(mimetype: "application/vnd.gov.sk.xmldatacontainer+xml")
+    message_object.message_object_datum.update!(
+      blob: %(<XMLDataContainer xmlns="http://data.gov.sk/def/container/xmldatacontainer+xml/1.1"><XMLData><GeneralAgenda xmlns="http://schemas.gov.sk/form/App.GeneralAgenda/1.9"><subject>predmet</subject><text>#{"a" * 11.megabytes}</text></GeneralAgenda></XMLData></XMLDataContainer>)
+    )
+
+    document = message_object.xml_unsigned_content
+
+    assert_empty document.errors
+    assert_equal 11.megabytes, document.at_xpath("//*:text").text.size
+  end
+
+  test "text_content keeps the XML after a text longer than 10 MB" do
+    message_object = message_objects(:ssd_main_general_draft_two_form)
+    message_object.message_object_datum.update!(
+      blob: %(<GeneralAgenda xmlns="http://schemas.gov.sk/form/App.GeneralAgenda/1.9"><text>#{"a" * 11.megabytes}</text><subject>predmet</subject></GeneralAgenda>)
+    )
+
+    assert message_object.text_content.include?("<subject>predmet</subject>")
+  end
+
   private
 
   def fs_message_object(pdf_supported:, feature_enabled:)
