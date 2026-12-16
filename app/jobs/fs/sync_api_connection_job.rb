@@ -1,6 +1,8 @@
 module Fs
   class SyncApiConnectionJob < ApplicationJob
     retry_on StandardError, attempts: 3
+    # outlast an FS outage of up to 8 hours
+    retry_on Fs::TemporaryError, wait: 30.minutes, attempts: 17
 
     def perform(api_connection, from: Date.yesterday, to: Date.tomorrow, fs_client: FsEnvironment.fs_client, batch_size: 25)
       first_box, *remaining_boxes = eligible_boxes(api_connection).to_a

@@ -35,6 +35,24 @@ class Fs::BoxifyApiConnectionJobTest < ActiveJob::TestCase
     assert_not api_connection.reload.authentication_failed?
   end
 
+  test "retries a temporary FS error every 30 minutes for 8 hours" do
+    api_connection = api_connections(:fs_api_connection1)
+
+    FsEnvironment.fs_client.stub :api, fs_api_raising(Fs::TemporaryError.new("Temporary PFS error")) do
+      Fs::BoxifyApiConnectionJob.perform_later(api_connection)
+
+      16.times do
+        perform_enqueued_jobs only: Fs::BoxifyApiConnectionJob
+        assert_enqueued_jobs 1, only: Fs::BoxifyApiConnectionJob
+        assert_in_delta 32.minutes.from_now.to_f, enqueued_jobs.last[:at], 3.minutes.to_i
+      end
+
+      assert_raises(Fs::TemporaryError) { perform_enqueued_jobs only: Fs::BoxifyApiConnectionJob }
+    end
+
+    assert_no_enqueued_jobs only: Fs::BoxifyApiConnectionJob
+  end
+
   private
 
   def fs_api_raising(error)
