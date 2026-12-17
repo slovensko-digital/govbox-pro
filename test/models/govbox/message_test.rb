@@ -156,4 +156,72 @@ class Govbox::MessageTest < ActiveSupport::TestCase
     assert_not_equal message.title, message_thread.title
     assert_equal message.metadata["delivery_notification"]["consignment"]["subject"], message_thread.title
   end
+
+  test "without_content keeps metadata and drops message contents" do
+    payload = {
+      "message_id" => "m1", "subject" => "S", "original_xml" => "<xml/>", "original_html" => "<p/>",
+      "delivery_notification" => { "consignment" => { "message_id" => "c1" } },
+      "objects" => [
+        { "id" => "o1", "name" => "form.xml", "class" => "FORM", "content" => "PGZvcm0vPg==",
+          "files" => [{ "name" => "a.pdf", "mime_type" => "application/pdf", "content_base64" => "JVBERi0=" }] },
+        { "id" => "o2", "name" => "b.txt", "class" => "ATTACHMENT", "content" => "text" }
+      ]
+    }
+    original = payload.deep_dup
+
+    assert_equal({
+      "message_id" => "m1", "subject" => "S",
+      "delivery_notification" => { "consignment" => { "message_id" => "c1" } },
+      "objects" => [
+        { "id" => "o1", "name" => "form.xml", "class" => "FORM", "files" => [{ "name" => "a.pdf", "mime_type" => "application/pdf" }] },
+        { "id" => "o2", "name" => "b.txt", "class" => "ATTACHMENT" }
+      ]
+    }, Govbox::Message.without_content(payload))
+    assert_equal original, payload
+  end
+
+  test "without_content handles a payload without objects" do
+    assert_equal({ "message_id" => "m1" }, Govbox::Message.without_content({ "message_id" => "m1", "original_html" => "<p/>" }))
+    assert_equal({ "objects" => nil }, Govbox::Message.without_content({ "objects" => nil }))
+  end
+
+  test "strip_content! removes the contents from the payload and keeps its metadata" do
+    govbox_message = govbox_messages(:one)
+    expected = Govbox::Message.without_content(govbox_message.payload)
+
+    govbox_message.strip_content!
+
+    assert_equal expected, govbox_message.reload.payload
+    assert_equal "MyName", govbox_message.payload["objects"].first["name"]
+  end
+
+  test "strip_content! does not write a payload without contents" do
+    govbox_message = govbox_messages(:one)
+    govbox_message.strip_content!
+
+    govbox_message.stub :update_columns, ->(*) { flunk "payload written again" } do
+      govbox_message.reload.strip_content!
+    end
+  end
+
+  test "strip_content! leaves a payload it cannot read untouched" do
+    govbox_message = govbox_messages(:one)
+    raw = '{"message_id":"m1","message_id":"m2"}'
+    Govbox::Message.where(id: govbox_message.id).update_all(["payload = ?", raw])
+
+    assert_nil govbox_message.reload.payload
+    assert_nothing_raised { govbox_message.strip_content! }
+    assert_equal raw, Govbox::Message.where(id: govbox_message.id).pick(Arel.sql("payload::text AS raw_payload"))
+  end
+
+  test "processed includes a message with a delivered message in its box and ignores a draft with the same uuid" do
+    govbox_message = govbox_messages(:ssd_outbox)
+    assert_not_includes Govbox::Message.processed, govbox_message
+
+    Govbox::ProcessMessageJob.new.perform(govbox_message)
+    assert_includes Govbox::Message.processed, govbox_message
+
+    Message.find_by(uuid: govbox_message.message_id).update_columns(type: "Upvs::MessageDraft")
+    assert_not_includes Govbox::Message.processed, govbox_message
+  end
 end
