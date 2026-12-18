@@ -7,7 +7,7 @@ export default class extends Controller {
     const fileList = document.getElementById('fileList');
     const fileCount = document.getElementById('fileCount');
 
-    this.allFiles = new DataTransfer();
+    this.allFiles = [];
 
     dropzone.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -36,7 +36,9 @@ export default class extends Controller {
     const fileInput = document.getElementById('content[]');
 
     for (const file of files) {
-      this.allFiles.items.add(file);
+      if (this.allFiles.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) continue;
+
+      this.allFiles.push(file);
 
       const listItem = document.createElement('div');
       listItem.textContent = `${file.name} (${this.formatBytes(file.size)})`;
@@ -44,9 +46,12 @@ export default class extends Controller {
     }
 
     fileCount.parentElement.classList.remove('hidden');
-    fileCount.textContent = `${parseInt(fileCount.textContent) + files.length}`;
+    fileCount.textContent = `${this.allFiles.length}`;
 
-    fileInput.files = this.allFiles.files;
+    // fresh FileList, so the next selection in the input does not change this.allFiles
+    const dataTransfer = new DataTransfer();
+    this.allFiles.forEach((file) => dataTransfer.items.add(file));
+    fileInput.files = dataTransfer.files;
   }
 
   formatBytes(bytes) {

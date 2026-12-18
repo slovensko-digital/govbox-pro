@@ -1,4 +1,4 @@
-<%= form_with url: fs_message_drafts_path, id: form_id, multipart: true, class: 'w-full' do |f| %>
+<%= form_with url: fs_message_drafts_path, id: form_id, multipart: true, class: 'w-full', data: { controller: "submit-lock", action: "turbo:submit-end->submit-lock#keepDisabled" } do |f| %>
   <div class="self-stretch px-6 pt-6 flex-col justify-start items-start flex">
     <div class="mb-4 w-full">
       <div class="col-span-full">
@@ -27,13 +27,9 @@
 <% end %>
 
 <div class="self-stretch px-6 pb-6 flex-col justify-start items-start flex">
-  <%= content_tag(:div, {
-    "data-controller": "message-drafts",
-    "data-message-drafts-form-id": form_id,
-    class: "mt-6"
-  }) do %>
-    <button data-action="click->message-drafts#create" class="rounded-md bg-blue-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+  <div class="mt-6">
+    <button type="submit" form="<%= form_id %>" data-turbo-submits-with="<%= submitting_label("Nahrávam") %>" class="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-wait disabled:opacity-75 disabled:hover:bg-blue-600">
       Nahrať správy
     </button>
-  <% end %>
+  </div>
 </div>
