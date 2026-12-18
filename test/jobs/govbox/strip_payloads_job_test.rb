@@ -57,6 +57,25 @@ class Govbox::StripPayloadsJobTest < ActiveJob::TestCase
     assert_nil Govbox::StripPayloadsJob.new.send(:wal_archive_backlog)
   end
 
+  test "counts the WAL segments written since the last archived one" do
+    archiver = ["on", "000000010000000300000002", "0000000100000002000000FF", 16.megabytes]
+
+    ActiveRecord::Base.connection.stub :select_rows, [archiver] do
+      assert_equal 3 * 16.megabytes, Govbox::StripPayloadsJob.new.send(:wal_archive_backlog)
+    end
+  end
+
+  test "waits when archiving is on but nothing is recorded as archived, e.g. after a crash reset the statistics" do
+    job = Govbox::StripPayloadsJob.new
+
+    ActiveRecord::Base.connection.stub :select_rows, [["on", "000000010000000300000002", nil, 16.megabytes]] do
+      job.perform(0)
+    end
+
+    assert(Govbox::Message.processed.pluck(:id).none? { |id| stripped?(id) })
+    assert_enqueued_with(job: Govbox::StripPayloadsJob, args: [0, { batch_bytes: 500.megabytes, pause: 3.minutes }])
+  end
+
   test "logs the id of a payload it fails to strip" do
     first_id = Govbox::Message.processed.order(:id).pick(:id)
     failing = Govbox::Message.find(first_id)

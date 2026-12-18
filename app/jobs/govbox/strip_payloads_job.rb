@@ -25,7 +25,7 @@ module Govbox
       # deleting old payloads writes WAL, so wait instead of filling the disk when archiving falls behind
       backlog = wal_archive_backlog
       if backlog && backlog > MAX_WAL_ARCHIVE_BACKLOG
-        Rails.logger.warn("Govbox::StripPayloadsJob waits after id #{after_id}, #{backlog} bytes of WAL are not archived yet")
+        Rails.logger.warn("Govbox::StripPayloadsJob waits after id #{after_id}, #{describe_backlog(backlog)}")
         return self.class.set(wait: pause).perform_later(after_id, batch_bytes: batch_bytes, pause: pause)
       end
 
@@ -61,13 +61,20 @@ module Govbox
       end
     end
 
-    # Bytes of WAL written but not archived yet, nil when nothing is archived (archiving off) or it cannot be read
+    def describe_backlog(backlog)
+      backlog.infinite? ? "nothing is archived since the archiver statistics were reset" : "#{backlog} bytes of WAL are not archived yet"
+    end
+
+    # Bytes of WAL written but not archived yet, nil when archiving is off or it cannot be read.
+    # A crash restart resets pg_stat_archiver, then nothing tells how far behind archiving is until it archives
+    # the next segment, so the backlog counts as infinite.
     def wal_archive_backlog
-      current, archived, segment_bytes = ActiveRecord::Base.connection.select_rows(<<~SQL).first
-        SELECT pg_walfile_name(pg_current_wal_lsn()), last_archived_wal, pg_size_bytes(current_setting('wal_segment_size'))
+      archive_mode, current, archived, segment_bytes = ActiveRecord::Base.connection.select_rows(<<~SQL).first
+        SELECT current_setting('archive_mode'), pg_walfile_name(pg_current_wal_lsn()), last_archived_wal, pg_size_bytes(current_setting('wal_segment_size'))
         FROM pg_stat_archiver
       SQL
-      return unless archived&.match?(/\A\h{24}/)
+      return if archive_mode == "off"
+      return Float::INFINITY unless archived&.match?(/\A\h{24}/)
 
       (wal_segment_number(current, segment_bytes) - wal_segment_number(archived, segment_bytes)) * segment_bytes
     rescue ActiveRecord::StatementInvalid => error
