@@ -45,4 +45,44 @@ class Govbox::ProcessMessageJobTest < ActiveJob::TestCase
 
     assert message
   end
+
+  test "removes the contents from the payload after processing" do
+    govbox_message = govbox_messages(:ssd_outbox)
+    expected = Govbox::Message.without_content(govbox_message.payload)
+
+    Govbox::ProcessMessageJob.new.perform(govbox_message)
+
+    assert_equal expected, govbox_message.reload.payload
+  end
+
+  test "removes the contents from the payload of a message processed before" do
+    govbox_message = govbox_messages(:ssd_outbox)
+    raw_payload = govbox_message.payload
+    Govbox::ProcessMessageJob.new.perform(govbox_message)
+    govbox_message.update_columns(payload: raw_payload)
+
+    Govbox::ProcessMessageJob.new.perform(govbox_message)
+
+    assert_nil govbox_message.reload.payload["objects"].first["content"]
+  end
+
+  test "keeps the contents in the payload when processing fails" do
+    govbox_message = govbox_messages(:ssd_outbox)
+
+    Govbox::Message.stub :create_message_with_thread!, ->(*) { raise "processing failed" } do
+      assert_raises(RuntimeError) { Govbox::ProcessMessageJob.new.perform(govbox_message) }
+    end
+
+    assert_equal "MyContent", govbox_message.reload.payload["objects"].first["content"]
+  end
+
+  test "keeps the processed message when removing the contents fails" do
+    govbox_message = govbox_messages(:ssd_outbox)
+
+    govbox_message.stub :strip_content!, -> { raise ActiveRecord::StatementInvalid, "statement timeout" } do
+      assert_raises(ActiveRecord::StatementInvalid) { Govbox::ProcessMessageJob.new.perform(govbox_message) }
+    end
+
+    assert Message.not_drafts.find_by(uuid: govbox_message.message_id)
+  end
 end

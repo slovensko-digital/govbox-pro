@@ -25,6 +25,16 @@ class Govbox::Message < ApplicationRecord
 
   DELIVERY_NOTIFICATION_TAG = 'delivery_notification'
 
+  # a delivered (not draft) message with the same uuid exists in the box, the way ProcessMessageJob finds it
+  scope :processed, -> {
+    joins(:folder).where(
+      ::Message.not_drafts.select(1).joins(:thread)
+               .where('messages.uuid = govbox_messages.message_id')
+               .where('message_threads.box_id = govbox_folders.box_id')
+               .arel.exists
+    )
+  }
+
   def self.create_message_with_thread!(govbox_message)
     message = nil
     message_draft = Upvs::MessageDraft.where(uuid: govbox_message.message_id).joins(:thread).where(thread: { box_id: govbox_message.box.id }).take
@@ -80,6 +90,26 @@ class Govbox::Message < ApplicationRecord
 
   def delivery_notification
     payload["delivery_notification"]
+  end
+
+  # The message contents are stored in message objects and in the message, the raw payload keeps its metadata only
+  def self.without_content(payload)
+    payload.deep_dup.tap do |stripped|
+      stripped.except!("original_xml", "original_html")
+      Array.wrap(stripped["objects"]).each do |object|
+        object.delete("content")
+        Array.wrap(object["files"]).each { |file| file.delete("content_base64") }
+      end
+    end
+  end
+
+  def strip_content!
+    return unless payload.is_a?(Hash) # Rails reads JSON it cannot parse, e.g. with duplicate keys, as nil
+
+    stripped = self.class.without_content(payload)
+    return if stripped == payload
+
+    update_columns(payload: stripped)
   end
 
   private
