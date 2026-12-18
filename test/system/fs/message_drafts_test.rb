@@ -88,6 +88,75 @@ class Fs::MessageDraftsTest < ApplicationSystemTestCase
     end
   end
 
+  test "upload button shows a spinner and a second click does not upload the files again" do
+    visit message_threads_path
+
+    click_button "Vytvoriť novú správu"
+    click_link "Vytvoriť novú správu na finančnú správu"
+
+    slow_fs_api = Object.new
+    slow_fs_api.define_singleton_method(:parse_form) do |_content|
+      sleep 1
+      { "subject" => "1122334455", "form_identifier" => "3055_781" }
+    end
+
+    FsEnvironment.fs_client.stub :api, slow_fs_api do
+      attach_file "content[]", file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml")
+
+      assert_difference -> { Fs::MessageDraft.count }, 1 do
+        upload_button = find_button("Nahrať správy")
+        upload_button.click
+        assert_selector "button[disabled] svg.animate-spin"
+        assert_selector "button[disabled]", text: "Nahrávam"
+        upload_button.click
+
+        assert_text "Správy boli úspešne nahraté"
+        page.server.wait_for_pending_requests
+      end
+    end
+  end
+
+  test "upload button stays disabled after a successful upload until the next page shows" do
+    visit message_threads_path
+
+    click_button "Vytvoriť novú správu"
+    click_link "Vytvoriť novú správu na finančnú správu"
+
+    assert_button "Nahrať správy"
+    execute_script(<<~JS)
+      document.addEventListener("turbo:submit-end", (event) => {
+        setTimeout(() => { window.submitterDisabledAfterResponse = event.detail.formSubmission.submitter.disabled })
+      }, { once: true })
+    JS
+
+    fs_api = Minitest::Mock.new
+    fs_api.expect :parse_form, { "subject" => "1122334455", "form_identifier" => "3055_781" },
+                  [file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml").read]
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      attach_file "content[]", file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml")
+      click_button "Nahrať správy"
+
+      assert_text "Správy boli úspešne nahraté"
+      assert_equal true, evaluate_script("window.submitterDisabledAfterResponse")
+    end
+  end
+
+  test "adding files keeps earlier ones and skips a file that is already there" do
+    visit message_threads_path
+
+    click_button "Vytvoriť novú správu"
+    click_link "Vytvoriť novú správu na finančnú správu"
+
+    attach_file "content[]", file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml")
+    attach_file "content[]", file_fixture("fs/dic1122334455_fs3055_781__sprava_dani_2023.xml")
+    execute_script("document.getElementById('content[]').value = ''") # like a real file dialog, ChromeDriver would append
+    attach_file "content[]", file_fixture("fs/dic1122334455_fs2682_712__v2py_2021.xml")
+
+    assert_text "Počet nahratých súborov: 2"
+    assert_equal 2, evaluate_script("document.getElementById('content[]').files.length")
+  end
+
   test "user can upload a mix of valid and invalid messages" do
     visit message_threads_path
 

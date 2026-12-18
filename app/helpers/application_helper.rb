@@ -36,6 +36,15 @@ module ApplicationHelper
     end
   end
 
+  # Spinner + text for data-turbo-submits-with; a plain String, so ERB escapes it inside the attribute.
+  def submitting_label(text)
+    spinner = tag.svg(class: "animate-spin -ml-0.5 h-4 w-4", viewBox: "0 0 24 24", fill: "none", aria: { hidden: true }) do
+      tag.circle(class: "opacity-25", cx: 12, cy: 12, r: 10, stroke: "currentColor", "stroke-width": 4) +
+        tag.path(class: "opacity-75", fill: "currentColor", d: "M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z")
+    end
+    String.new(safe_join([spinner, text]))
+  end
+
   def sort_tags(tags)
     tags.sort_by(&:name).sort_by { |i| i.type.in?(%w[ValidationWarningTag ValidationErrorTag ProblemTag SubmissionErrorTag UnprocessableTag]) ? 1 : 0 }
   end
