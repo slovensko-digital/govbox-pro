@@ -8,6 +8,9 @@ module Fs
     class PdfVisualizationTooLarge < StandardError; end
 
     AUTHENTICATION_ERROR_STATUSES = [401, 403].freeze
+    # FS API answers 502 "Temporary PFS error: ..." when the FS does not answer, e.g. during its outage
+    TEMPORARY_ERROR_STATUS = 502
+    TEMPORARY_ERROR_MESSAGE = "Temporary PFS error"
     HTTP_TIMEOUT = 900
     PDF_VISUALIZATION_TIMEOUT = 240
     PDF_VISUALIZATION_ATTEMPTS = 10
@@ -163,6 +166,7 @@ module Fs
     def request_url(method, path, *args, accept_negative: false)
       response = @handler.public_send(method, path, *args)
       raise AuthenticationError, response_body(response) if !accept_negative && authentication_error_response?(response)
+      raise TemporaryError, response_body(response) if !accept_negative && temporary_error_response?(response)
 
       structure = response.body.empty? ? nil : JSON.parse(response.body)
     rescue StandardError => error
@@ -186,11 +190,21 @@ module Fs
 
       response = error.response
       raise AuthenticationError, response_body(response) if authentication_error_response?(response)
+      raise TemporaryError, response_body(response) if temporary_error_response?(response)
       raise StandardError, response_body(response)
     end
 
     def authentication_error_response?(response)
       response_status(response).in?(AUTHENTICATION_ERROR_STATUSES)
+    end
+
+    def temporary_error_response?(response)
+      return false unless response_status(response) == TEMPORARY_ERROR_STATUS
+
+      body = JSON.parse(response_body(response).to_s)
+      body.is_a?(Hash) && body["message"].to_s.start_with?(TEMPORARY_ERROR_MESSAGE)
+    rescue JSON::ParserError
+      false
     end
 
     def response_status(response)

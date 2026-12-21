@@ -104,10 +104,10 @@ module PdfVisualizationOperations
 
     def xml_unsigned_content
       document = Nokogiri::XML(unsigned_content) do |config|
-        config.noblanks
+        config.noblanks.huge
       end
       document = Nokogiri::XML(document.xpath('*:XMLDataContainer/*:XMLData/*').to_xml) do |config|
-        config.noblanks
+        config.noblanks.huge
       end if document.xpath('*:XMLDataContainer/*:XMLData').any?
 
       document
@@ -142,7 +142,8 @@ module PdfVisualizationOperations
     def downloadable_as_pdf?
       return true if xml? && form&.xsl_fo&.present?
       return true if fs_pdf_visualization_supported?
-      return true if form? && message.html_visualization.present?
+      # Not html_visualization.present?: the export preview loads messages without their large visualizations.
+      return true if form? && message.html_visualization_present?
       false
     end
 

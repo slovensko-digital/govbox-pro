@@ -94,6 +94,42 @@ module Fs
       assert_not_instance_of Fs::AuthenticationError, error
     end
 
+    test "raises temporary error when FS API cannot reach the FS" do
+      handler = auth_error_handler(status: 502, body: '{"message":"Temporary PFS error: HTTP error (404)"}')
+
+      assert_raises(Fs::TemporaryError) do
+        Fs::Api.new(FS_API_URL, handler: handler).fetch_forms
+      end
+    end
+
+    test "does not treat a bad gateway page from elsewhere as temporary error" do
+      handler = auth_error_handler(status: 502, body: "<html><body>502 Bad Gateway</body></html>")
+
+      error = assert_raises(StandardError) do
+        Fs::Api.new(FS_API_URL, handler: handler).fetch_forms
+      end
+
+      assert_not_kind_of Fs::TemporaryError, error
+    end
+
+    test "does not treat a bad gateway response with another message as temporary error" do
+      handler = auth_error_handler(status: 502, body: '{"message":"Bad gateway"}')
+
+      error = assert_raises(StandardError) do
+        Fs::Api.new(FS_API_URL, handler: handler).fetch_forms
+      end
+
+      assert_not_kind_of Fs::TemporaryError, error
+    end
+
+    test "maps raised bad gateway response to temporary error" do
+      handler = raised_response_handler(status: 502, body: '{"message":"Temporary PFS error: HTTP error (404)"}')
+
+      assert_raises(Fs::TemporaryError) do
+        Fs::Api.new(FS_API_URL, handler: handler).fetch_forms
+      end
+    end
+
     test "pdf_visualization returns the pdf bytes" do
       handler = pdf_visualization_handler(status: 200, content_type: "application/pdf", body: "%PDF-1.7 fake")
       fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)

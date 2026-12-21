@@ -50,7 +50,7 @@ module Upvs
     class SkTalk < Namespace
       def receive_and_save_to_outbox(data)
         response_status, response_body = @api.request(:post, receive_and_save_to_outbox_url, data.to_json, header)
-        [submit_successful?(response_status, response_body['receive_result'], response_body['save_to_outbox_result']), response_status, response_body]
+        [submit_successful?(response_status, response_body), response_status, response_body]
       end
 
       def receive_and_save_to_outbox_url
@@ -66,8 +66,8 @@ module Upvs
         }
       end
 
-      def submit_successful?(response_status, receive_result, save_to_outbox_result)
-        response_status == 200 && receive_result == 0 && save_to_outbox_result == 0
+      def submit_successful?(response_status, response_body)
+        response_status == 200 && response_body['receive_result'] == 0 && response_body['save_to_outbox_result'] == 0
       end
     end
 

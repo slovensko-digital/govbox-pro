@@ -134,8 +134,9 @@ class Fs::ApiConnection < ::ApiConnection
     Fs::Box.where(id: affected_box_ids).find_each(&:update_active_state_from_connections)
   end
 
+  # everyone in the tenant sees it, only admins can fix the credentials, the others can let them know
   def create_authentication_failed_sticky_notes
-    tenant.admin_group.users.find_each do |user|
+    tenant.users.find_each do |user|
       sticky_note = user.sticky_note || user.build_sticky_note
       sticky_note.update!(
         note_type: "fs_authentication_failed",
@@ -149,7 +150,7 @@ class Fs::ApiConnection < ::ApiConnection
   end
 
   def dismiss_authentication_failed_sticky_notes
-    tenant.admin_group.users.find_each do |user|
+    tenant.users.find_each do |user|
       note = user.sticky_note
       note.destroy if note&.note_type == "fs_authentication_failed" && note.data&.dig("api_connection_id") == id
     end

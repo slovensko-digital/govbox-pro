@@ -12,6 +12,7 @@ class Govbox::SubmitMessageDraftJob < ApplicationJob
     apply_label: true,
     total_limit: 1
   )
+  good_job_concurrency_rule(label: "govbox-api-submit", apply_label: true, perform_limit: 1)
 
   retry_on TemporarySubmissionError, wait: 2.minutes, attempts: 5
 

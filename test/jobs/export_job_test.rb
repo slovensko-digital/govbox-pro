@@ -1,7 +1,22 @@
 require "test_helper"
 require "zip"
+require "helpers/message_query_helper"
+require "helpers/export_preview_helper"
 
 class ExportJobTest < ActiveJob::TestCase
+  include MessageQueryHelper
+  include ExportPreviewHelper
+
+  test "the summary is built without loading message HTML visualizations" do
+    export = pdf_export
+    export.update_settings('summary' => true, 'messages' => false)
+
+    entries = nil
+    queries = queries_loading_html_visualization { entries = export_entries(export) }
+
+    assert_empty queries
+    assert entries.fetch('sumar.xlsx').start_with?('PK')
+  end
   test "PDF only export contains nested PDFs and PDF attachments but no original or unsupported files" do
     export = pdf_export
     export.update_settings('originals' => '0', 'message_direction' => 'outbox', 'templates' => { 'default' => '{{ subor.nazov }}' })
@@ -22,7 +37,7 @@ class ExportJobTest < ActiveJob::TestCase
     assert_equal({ 'SVDPHv20.pdf' => '%PDF-first', 'SVDPHv20 (1).pdf' => '%PDF-second', 'attachment.pdf' => '%PDF-attachment' }, entries)
     assert_equal export, Notifications::ExportFinished.last.export
 
-    preview_paths = ExportJob.new.preview_filepaths(export, message_threads: export.message_threads).values.flatten
+    preview_paths = preview_filepaths(export, message_threads: export.message_threads).values.flatten
     assert_equal entries.keys.sort, preview_paths.sort
   end
 
@@ -45,7 +60,7 @@ class ExportJobTest < ActiveJob::TestCase
 
     entries = export_entries(export)
     [:asc, :desc].each do |order|
-      preview = ExportJob.new.preview_filepaths(export, message_threads: export.message_threads.order(id: order))
+      preview = preview_filepaths(export, message_threads: export.message_threads.order(id: order))
       forms.each { |form| assert_equal "%PDF-#{form.id}", entries.fetch(preview.fetch(form).sole) }
     end
   end
@@ -57,7 +72,7 @@ class ExportJobTest < ActiveJob::TestCase
     asice_with_pdf(object, content: '%PDF-form')
     sheet = attachment(object.message, name: 'sumar.xlsx', mimetype: 'application/octet-stream', content: 'attachment bytes')
 
-    preview = ExportJob.new.preview_filepaths(export, message_threads: export.message_threads)
+    preview = preview_filepaths(export, message_threads: export.message_threads)
     assert_equal ['sumar (1).xlsx'], preview.fetch(sheet)
     entries = export_entries(export)
     assert_equal 'attachment bytes', entries.fetch('sumar (1).xlsx')
@@ -312,21 +327,19 @@ class ExportJobTest < ActiveJob::TestCase
     object = fs_pdf_supported_form
     export = Export.create!(user: users(:accountants_basic), message_thread_ids: [ object.message.thread.id ],
                             settings: { "messages" => true, "pdf" => "1", "default" => "1" })
-    storage = Minitest::Mock.new
-    storage.expect :store, nil, [ "exports", export.file_name, String ]
 
     reported_errors do
       FsEnvironment.fs_client.stub :api, unavailable_fs_api do
-        FileStorage.stub :new, storage do
-          assert_difference -> { Notifications::ExportFinished.count }, 1 do
-            ExportJob.perform_now(export)
-          end
+        assert_difference -> { Notifications::ExportFinished.count }, 1 do
+          ExportJob.perform_now(export)
         end
       end
     end
 
-    storage.verify
+    assert File.exist?(export.storage_path)
     assert_equal 1, export.reload.skipped_pdf_paths.size
+  ensure
+    FileUtils.rm_f(export.storage_path) if export
   end
 
   test "an export that exhausts its retries tells the user instead of going silent" do
@@ -591,18 +604,11 @@ class ExportJobTest < ActiveJob::TestCase
   end
 
   def export_entries(export)
-    entries = nil
-    storage = Minitest::Mock.new
-    storage.expect(:store, nil) do |directory, filename, content|
-      assert_equal 'exports', directory
-      assert_equal export.file_name, filename
-      ::Zip::File.open_buffer(StringIO.new(content.b)) do |zip|
-        entries = zip.entries.to_h { |entry| [entry.name, entry.get_input_stream.read] }
-      end
-      true
+    ExportJob.new.perform(export)
+    ::Zip::File.open(export.storage_path) do |zip|
+      zip.entries.to_h { |entry| [entry.name, entry.get_input_stream.read] }
     end
-    FileStorage.stub(:new, storage) { ExportJob.new.perform(export) }
-    storage.verify
-    entries
+  ensure
+    FileUtils.rm_f(export.storage_path)
   end
 end

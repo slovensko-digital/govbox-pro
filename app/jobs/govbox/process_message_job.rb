@@ -17,6 +17,9 @@ module Govbox
         create_message_relations(message)
         download_upvs_form_related_documents(message)
       end unless processed_message
+
+      # outside of the transaction, so that a failure here never undoes the processing
+      govbox_message.strip_content!
     end
 
     private

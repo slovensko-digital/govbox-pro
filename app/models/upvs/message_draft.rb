@@ -23,6 +23,9 @@
 #  message_thread_id  :bigint           not null
 #
 class Upvs::MessageDraft < MessageDraft
+  # UPVS processes SKTalk messages up to 50 MB, so with base64 objects about 34 MB of files fit, see the UPVS G2G integration manual
+  MAX_OBJECTS_SIZE = 34.megabytes
+
   def self.policy_class
     MessageDraftPolicy
   end
@@ -82,7 +85,14 @@ class Upvs::MessageDraft < MessageDraft
     validate_metadata
     validate_allow_rules
     validate_objects
+    validate_objects_size
     validate_with_message_template
+  end
+
+  def validate_objects_size
+    objects_size = MessageObjectDatum.where(message_object_id: objects.select(:id)).sum(Arel.sql("OCTET_LENGTH(blob)"))
+
+    errors.add(:base, "Správa je príliš veľká, prílohy môžu mať spolu najviac 34 MB") if objects_size > MAX_OBJECTS_SIZE
   end
 
   def validate_metadata

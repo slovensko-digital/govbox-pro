@@ -27,6 +27,7 @@ class Tenant < ApplicationRecord
   has_one :admin_group
   has_many :groups, dependent: :destroy
   has_many :custom_groups
+  has_many :user_groups
 
   has_many :message_templates, dependent: :destroy
 
@@ -189,7 +190,7 @@ class Tenant < ApplicationRecord
 
   def create_default_objects
     create_all_group!(name: "all")
-    create_admin_group!(name: "admins")
+    create_admin_group!(name: "admins", can_manage_access_tags: true)
     create_signer_group!(name: "signers")
 
     create_draft_tag!(name: "Rozpracované", visible: true)

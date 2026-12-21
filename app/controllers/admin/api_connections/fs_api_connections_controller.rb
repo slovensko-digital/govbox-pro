@@ -14,7 +14,7 @@ class Admin::ApiConnections::FsApiConnectionsController < Admin::ApiConnectionsC
   def update
     authorize([:admin, @api_connection])
     if @api_connection.update(api_connection_params)
-      redirect_to admin_tenant_api_connections_url(Current.tenant), notice: "API prepojenie bolo úspešne upravené"
+      boxify_and_redirect_from_update
     else
       render :edit, status: :unprocessable_content
     end
@@ -43,6 +43,19 @@ class Admin::ApiConnections::FsApiConnectionsController < Admin::ApiConnectionsC
   rescue StandardError
     redirect_to init_admin_tenant_api_connections_fs_api_connection_path(Current.tenant, @api_connection),
                 alert: "Prepojenie bolo uložené, ale schránky sa nepodarilo vytvoriť. Skúste uloženie zopakovať."
+  end
+
+  def boxify_and_redirect_from_update
+    # a successful boxify with the new credentials clears the FS authentication failure
+    @api_connection.boxify if new_credentials?
+    redirect_to admin_tenant_api_connections_url(Current.tenant), notice: "API prepojenie bolo úspešne upravené"
+  rescue StandardError
+    redirect_to admin_tenant_api_connections_url(Current.tenant),
+                alert: "Prepojenie bolo uložené, ale prihlásenie na finančnú správu sa nepodarilo. Skontrolujte prihlasovacie údaje."
+  end
+
+  def new_credentials?
+    api_connection_params.values_at(:settings_username, :settings_password).all?(&:present?)
   end
 
   def api_connection_params

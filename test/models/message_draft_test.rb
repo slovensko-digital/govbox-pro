@@ -108,17 +108,18 @@ class MessageDraftTest < ActiveSupport::TestCase
     end
   end
 
-  test ".find_api_connection_for_submission raises if messages is signed by multiple users" do
+  test ".find_api_connection_for_submission raises if the form is signed by multiple users" do
     message_draft = messages(:fs_accountants_draft)
 
     user1 = users(:accountants_basic)
     user2 = users(:accountants_user2)
-    message_draft.thread.assign_tag(SignedByTag.find_by(owner: user1))
-    message_draft.thread.assign_tag(SignedByTag.find_by(owner: user2))
+    message_draft.form_object.assign_tag(SignedByTag.find_by(owner: user1))
+    message_draft.form_object.assign_tag(SignedByTag.find_by(owner: user2))
 
-    assert_raises(RuntimeError) do
+    error = assert_raises(RuntimeError) do
       message_draft.find_api_connection_for_submission
     end
+    assert_equal I18n.t("activerecord.errors.models.fs/message_draft.multiple_signatures"), error.message
   end
 
   test ".find_api_connection_for_submission raises if messages is signed by another user (with no api connection for the box)" do

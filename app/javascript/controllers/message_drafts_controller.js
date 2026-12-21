@@ -15,11 +15,6 @@ export default class extends Controller {
     await get(templateRecipientsPath, { responseKind: "turbo-stream" })
   }
 
-  async create() {
-    const formId = this.data.get("formId");
-    document.getElementById(formId).requestSubmit();
-  }
-
   async update() {
     const messageDraftBodyFormId = this.data.get("messageDraftBodyFormId");
     document.getElementById(messageDraftBodyFormId).requestSubmit();

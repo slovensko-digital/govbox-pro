@@ -78,6 +78,30 @@ class Fs::SyncApiConnectionJobTest < ActiveJob::TestCase
     assert_enqueued_jobs 1, only: Fs::SyncApiConnectionJob
   end
 
+  test "retries a temporary FS error every 30 minutes for 8 hours" do
+    api_connection = api_connections(:fs_api_connection1)
+
+    fs_api = Object.new
+    fs_api.define_singleton_method(:fetch_received_messages) { |**| raise Fs::TemporaryError, "Temporary PFS error" }
+    fs_client = Object.new
+    fs_client.define_singleton_method(:api) { |**| fs_api }
+
+    FsEnvironment.stub :fs_client, fs_client do
+      Fs::SyncApiConnectionJob.perform_later(api_connection)
+
+      16.times do
+        perform_enqueued_jobs only: Fs::SyncApiConnectionJob
+        assert_enqueued_jobs 1, only: Fs::SyncApiConnectionJob
+        assert_in_delta 32.minutes.from_now.to_f, enqueued_jobs.last[:at], 3.minutes.to_i
+      end
+
+      assert_raises(Fs::TemporaryError) { perform_enqueued_jobs only: Fs::SyncApiConnectionJob }
+    end
+
+    assert_no_enqueued_jobs only: Fs::SyncBoxJob
+    assert_no_enqueued_jobs only: Fs::SyncApiConnectionJob
+  end
+
   test "skips inactive and non-syncable boxes" do
     api_connection = api_connections(:fs_api_connection1)
     first_box, second_box = api_connection.boxes.where(type: "Fs::Box").order(:id).to_a
