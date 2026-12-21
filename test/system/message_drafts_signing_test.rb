@@ -40,6 +40,24 @@ class MessageDraftsSigningTest < ApplicationSystemTestCase
     assert_text "Na podpis: Basic user"
   end
 
+  test "user cannot request a signature on an invalid message draft" do
+    @thread = message_threads(:ssd_main_empty_draft)
+    @draft = messages(:ssd_main_empty_draft)
+
+    sign_in_as(:basic)
+
+    visit message_thread_path(@thread)
+
+    within_message_in_thread(@draft) do
+      click_link "Vyžiadať podpis"
+    end
+
+    # Wait until the modal frame request finishes, then make sure no signing modal was opened.
+    assert_selector "turbo-frame#modal[src]:not([busy])", visible: :all
+    assert_no_selector "h3#modal-title", text: "Dokumenty na podpis"
+    assert_no_selector "h3#modal-title", text: "Podpisujúci"
+  end
+
   test "user can only sign Fs::MessageDraft form object" do
     @thread = message_threads(:fs_accountants_draft_uzmujv14_with_attachment)
     @message = @thread.messages.find { |message| message.draft? }
