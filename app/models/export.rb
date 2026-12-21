@@ -8,6 +8,7 @@
 #  message_thread_ids :integer          default([]), not null, is an Array
 #  parts              :jsonb            not null
 #  settings           :jsonb            not null
+#  skipped_pdf_paths  :string           default([]), not null, is an Array
 #  started_at         :datetime
 #  created_at         :datetime         not null
 #  updated_at         :datetime         not null

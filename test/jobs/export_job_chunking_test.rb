@@ -58,12 +58,13 @@ class ExportJobChunkingTest < ActiveJob::TestCase
 
   test "cross-batch filename collisions deduplicate across chunks and retries" do
     create_export("summary" => false, "pdf" => true, "templates" => { "default" => "{{ subor.nazov }}" })
-    stub = stub_pdf_visualization(->(calls) { calls.size == 3 ? nil : "pdf-bytes" })
+    stub_pdf_visualization(->(_calls) { "pdf-bytes" })
+    failure = fail_once_reading(->(object) { object.message.message_thread_id == @export.message_thread_ids.max })
 
     with_download_events do |published|
       run_export
 
-      assert_operator stub[:calls].size, :>=, 4, "guard: a retry must have happened"
+      assert failure[:failed], "guard: a retry must have happened"
       names = zip_entry_names
       assert_includes names, "DeliveryReport.asice"
       assert_includes names, "DeliveryReport (1).asice"
@@ -73,14 +74,15 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     end
   end
 
+  # A PDF that fails is left out of the export, so no error the tests can cause exhausts the retries any more.
   test "a discarded export publishes no download events and cleans its parts" do
-    create_export("summary" => true, "pdf" => true)
-    stub = stub_pdf_visualization(->(calls) { calls.size >= 3 ? nil : "pdf-bytes" })
+    create_export("summary" => true)
+    ExportJob.new.perform(@export, offset: 0, batch_size: 1)
+    clear_enqueued_jobs
 
     with_download_events do |published|
-      assert_raises(ExportJob::PdfVisualizationFailed) { run_export }
+      discard(offset: 1)
 
-      assert_operator stub[:calls].size, :>=, 5, "guard: batch 0 should succeed and batch 1 should exhaust retries"
       assert_empty published, "failed export must not mark objects downloaded, got: #{published.inspect}"
       assert_equal 1, @export.user.notifications.where(export: @export, type: "Notifications::ExportFailed").count
       assert_not File.exist?(parts_dir), "discarded export should clean its parts"
@@ -89,10 +91,10 @@ class ExportJobChunkingTest < ActiveJob::TestCase
   end
 
   test "retrying a discarded chunk from the GoodJob dashboard does not finish a partial export" do
-    create_export("summary" => true, "pdf" => true)
-    stub = stub_pdf_visualization(->(calls) { calls.size >= 3 ? nil : "pdf-bytes" })
-    assert_raises(ExportJob::PdfVisualizationFailed) { run_export }
-    stub[:active] = false
+    create_export("summary" => true)
+    ExportJob.new.perform(@export, offset: 0, batch_size: 1)
+    clear_enqueued_jobs
+    discard(offset: 1)
 
     with_download_events do |published|
       ExportJob.perform_now(@export.reload, offset: 1, batch_size: 1)
@@ -105,9 +107,8 @@ class ExportJobChunkingTest < ActiveJob::TestCase
   end
 
   test "retrying a discarded first chunk from the GoodJob dashboard leaves the export failed" do
-    create_export("summary" => true, "pdf" => true)
-    stub_pdf_visualization(->(calls) { calls.size <= 3 ? nil : "pdf-bytes" })
-    assert_raises(ExportJob::PdfVisualizationFailed) { run_export }
+    create_export("summary" => true)
+    discard(offset: 0)
 
     with_download_events do |published|
       ExportJob.perform_now(@export.reload)
@@ -117,6 +118,40 @@ class ExportJobChunkingTest < ActiveJob::TestCase
       assert_empty published
       assert_equal 0, finished_count
     end
+  end
+
+  test "PDFs left out in every chunk are listed in the finished export" do
+    create_export("pdf" => true)
+    stub = stub_pdf_visualization(->(_calls) { nil })
+
+    run_export
+
+    rendered_threads = MessageObject.where(id: stub[:calls]).joins(:message).distinct.pluck("messages.message_thread_id")
+    assert_equal @export.message_thread_ids.sort, rendered_threads.sort, "guard: each chunk leaves out a PDF"
+    assert_equal stub[:calls].size, @export.reload.skipped_pdf_paths.size
+  end
+
+  test "a chunk with nothing but PDFs left out keeps them listed and their names taken" do
+    create_export("pdf" => true, "originals" => false, "message_direction" => "inbox", "templates" => { "default" => "{{ subor.nazov }}" })
+    first_thread = @export.message_thread_ids.min
+    stub_pdf_visualization(->(calls) { MessageObject.find(calls.last).message.message_thread_id == first_thread ? nil : "pdf-bytes" })
+
+    run_export
+
+    assert_equal ["DeliveryReport.pdf"], @export.reload.skipped_pdf_paths
+    assert_equal ["DeliveryReport (1).pdf"], zip_entry_names, "the PDF of the next chunk must not take the name of the one left out"
+  end
+
+  test "an FS API found unavailable in one chunk is not asked again in the next ones" do
+    create_export("pdf" => true)
+    stub = stub_pdf_visualization(->(_calls) { raise Fs::Api::PdfVisualizationUnavailable, "busy" }, fs_supported: true)
+
+    stub_const(ExportJob, :FS_API_OUTAGE_AFTER, 2) do
+      Rollbar.stub(:error, nil) { run_export }
+    end
+
+    assert_equal 2, stub[:calls].size, "the first chunk has 2 forms, the next one must not ask again"
+    assert_equal 3, @export.reload.skipped_pdf_paths.size
   end
 
   test "a notification failure after finalization does not overwrite the complete zip on retry" do
@@ -314,21 +349,42 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     end
   end
 
-  def stub_pdf_visualization(result_for)
+  def stub_pdf_visualization(result_for, fs_supported: false)
     state = { active: true, calls: [] }
     override = Module.new do
       define_method(:downloadable_as_pdf?) { state[:active] ? true : super() }
-      define_method(:prepare_pdf_visualization) do
+      define_method(:fs_pdf_visualization_supported?) { state[:active] && fs_supported ? true : super() }
+      define_method(:prepare_pdf_visualization) do |**options|
         if state[:active]
           state[:calls] << id
           result_for.call(state[:calls])
         else
-          super()
+          super(**options)
         end
       end
     end
     MessageObject.prepend(override)
     NestedMessageObject.prepend(override)
+    (@pdf_stubs ||= []) << state
+    state
+  end
+
+  def discard(offset:)
+    ExportJob.new(@export.reload, offset: offset, batch_size: 1).send(:run_after_discard_procs, StandardError.new("boom"))
+  end
+
+  def fail_once_reading(failing)
+    state = { active: true, failed: false }
+    override = Module.new do
+      define_method(:content) do
+        if state[:active] && !state[:failed] && failing.call(self)
+          state[:failed] = true
+          raise "content temporarily unavailable"
+        end
+        super()
+      end
+    end
+    MessageObject.prepend(override)
     (@pdf_stubs ||= []) << state
     state
   end

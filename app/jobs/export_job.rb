@@ -30,7 +30,7 @@ class ExportJob < ApplicationJob
   class PdfVisualizationFailed < StandardError
   end
 
-  retry_on PdfVisualizationFailed, wait: :polynomially_longer, attempts: 3
+  FS_API_OUTAGE_AFTER = 3
 
   after_discard do |job, _error|
     export = job.arguments.first
@@ -63,7 +63,9 @@ class ExportJob < ApplicationJob
   def write_object(object, export:, zip:, used_paths:)
     written = false
     each_object_file(object, export: export, used_paths: used_paths) do |path, source, render_pdf|
-      content = render_pdf ? pdf_visualization(source) : source.content
+      content = render_pdf ? pdf_visualization(source, export: export, file_path: path) : source.content
+      next if render_pdf && content.nil?
+
       zip.put_next_entry(path)
       zip.write(content)
       written = true
@@ -71,8 +73,35 @@ class ExportJob < ApplicationJob
     written
   end
 
-  def pdf_visualization(object)
-    object.prepare_pdf_visualization || raise(PdfVisualizationFailed, pdf_visualization_failure(object))
+  def pdf_visualization(object, export:, file_path:)
+    if @fs_api_outages.to_i >= FS_API_OUTAGE_AFTER && object.fs_pdf_visualization_supported?
+      return object.prepared_pdf_visualization || skip_pdf_visualization(export: export, file_path: file_path)
+    end
+
+    busy_answers = 0
+    begin
+      object.prepare_pdf_visualization(in_background: true) ||
+        skip_pdf_visualization(export: export, file_path: file_path, error: PdfVisualizationFailed.new(pdf_visualization_failure(object)))
+    rescue Fs::Api::PdfVisualizationBusy => error
+      busy_answers += 1
+      raise if busy_answers >= Fs::Api::PDF_VISUALIZATION_ATTEMPTS
+
+      sleep(error.retry_after) # nobody waits on an export
+      retry
+    end
+  rescue Fs::Api::PdfVisualizationTooLarge
+    skip_pdf_visualization(export: export, file_path: file_path)
+  rescue Fs::Api::PdfVisualizationUnavailable => error
+    @fs_api_outages = @fs_api_outages.to_i + 1
+    skip_pdf_visualization(export: export, file_path: file_path, error: error)
+  rescue StandardError => error
+    skip_pdf_visualization(export: export, file_path: file_path, error: error)
+  end
+
+  def skip_pdf_visualization(export:, file_path:, error: nil)
+    Rollbar.error(error, file_path: file_path) if error
+    export.skipped_pdf_paths << file_path
+    nil
   end
 
   def pdf_visualization_failure(object)
@@ -236,11 +265,13 @@ class ExportJob < ApplicationJob
     FileUtils.mkdir_p(File.dirname(part_path))
 
     used_paths = reserved_paths(export)
-    export.parts.each do |part_offset, part|
-      used_paths.merge(part["file_paths"] || []) if part_offset.to_i < offset
-    end
+    earlier_parts = export.parts.select { |part_offset, _| part_offset.to_i < offset }.values
+    earlier_parts.each { |part| used_paths.merge(part["file_paths"] || []) }
     seed_count = used_paths.size
     object_ids = []
+    export.skipped_pdf_paths = []
+    # An FS API found unavailable in an earlier chunk is not waited on again in this one
+    @fs_api_outages = earlier_parts.map { |part| part["fs_api_outages"].to_i }.max.to_i
 
     ::Zip::OutputStream.open(tmp_path) do |zip|
       each_export_object(export, message_threads: export.message_threads.where(id: batch_ids)) do |object|
@@ -248,13 +279,15 @@ class ExportJob < ApplicationJob
       end
     end
 
-    if object_ids.any?
+    if object_ids.any? || export.skipped_pdf_paths.any?
       FileUtils.mv(tmp_path, part_path)
       export.update_columns(
         parts: export.parts.merge(
           offset.to_s => {
             "object_ids" => object_ids.uniq,
-            "file_paths" => used_paths.to_a.drop(seed_count)
+            "file_paths" => used_paths.to_a.drop(seed_count),
+            "skipped_pdf_paths" => export.skipped_pdf_paths,
+            "fs_api_outages" => @fs_api_outages.to_i
           }
         ),
         updated_at: Time.current
@@ -280,7 +313,8 @@ class ExportJob < ApplicationJob
       end
 
       FileUtils.mv(final_tmp_path, export.storage_path)
-      export.update_columns(finalized_at: Time.current, updated_at: Time.current)
+      skipped_pdf_paths = export.parts.keys.map(&:to_i).sort.flat_map { |offset| export.parts.dig(offset.to_s, "skipped_pdf_paths") || [] }
+      export.update_columns(finalized_at: Time.current, skipped_pdf_paths: skipped_pdf_paths, updated_at: Time.current)
     end
 
     publish_download_events(export)

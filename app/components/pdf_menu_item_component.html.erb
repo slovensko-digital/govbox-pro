@@ -1,0 +1,18 @@
+<div id="<%= dom_id(@message_object, :pdf_menu_item) %>">
+  <% if @fs_pdf_source.nil? || @pdf_visualization&.downloadable? %>
+    <%= link_to download_pdf_message_message_object_path(@message, @message_object), data: { turbo_frame: '_top', turbo: false }, class: 'whitespace-nowrap flex gap-3', role: 'menu-item', tabindex: -1 do %>
+      <%= render Common::IconComponent.new("document-arrow-down", classes: "w-5 h-5") %>
+      Stiahnuť ako PDF
+    <% end %>
+  <% elsif @pdf_visualization&.preparing? %>
+    <span class="whitespace-nowrap flex gap-3 text-gray-400" role="menu-item" aria-disabled="true">
+      <%= render Common::IconComponent.new("document-arrow-down", classes: "w-5 h-5") %>
+      PDF sa pripravuje…
+    </span>
+  <% else %>
+    <%= button_to prepare_pdf_message_message_object_path(@message, @message_object), method: :post, class: 'whitespace-nowrap flex gap-3', role: 'menu-item', tabindex: -1 do %>
+      <%= render Common::IconComponent.new("document-arrow-down", classes: "w-5 h-5") %>
+      Pripraviť PDF
+    <% end %>
+  <% end %>
+</div>

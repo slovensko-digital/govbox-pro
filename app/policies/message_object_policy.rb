@@ -38,6 +38,10 @@ class MessageObjectPolicy < ApplicationPolicy
     show?
   end
 
+  def prepare_pdf?
+    show?
+  end
+
   def download_archived?
     show?
   end

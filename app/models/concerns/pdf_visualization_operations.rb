@@ -6,21 +6,85 @@ module PdfVisualizationOperations
   UPVS_FORM_IDENTIFIER_PATTERN = /([^\/]+)\/(\d+\.\d+)\z/
 
   included do
-    def prepare_pdf_visualization
-      pdf = prepare_pdf_visualization_from_template || prepare_pdf_visualization_from_form
+    has_one :pdf_visualization, as: :owner, dependent: :destroy
+
+    def prepare_pdf!
+      return pdf_visualization if pdf_visualization&.settled?
+
+      visualization = pdf_visualization || build_pdf_visualization
+      return visualization unless start_preparing(visualization)
+
+      GeneratePdfVisualizationJob.perform_later(visualization)
+      visualization
+    rescue ActiveRecord::RecordNotUnique
+      reload_pdf_visualization # someone else has just started preparing it
+    end
+
+    # Of two clicks on a PDF that failed, only the first one starts preparing it again.
+    def start_preparing(visualization)
+      return visualization.update!(status: :pending, content: nil, content_digest: content_digest) if visualization.new_record?
+
+      visualization.with_lock do
+        next false if visualization.settled?
+
+        visualization.update!(status: :pending, content: nil, content_digest: content_digest)
+      end
+    end
+
+    def content_digest
+      digested = content.to_s
+      return @content_digest if @digested_content.equal?(digested)
+
+      @digested_content = digested
+      @content_digest = Digest::SHA256.hexdigest(digested)
+    end
+
+    # The PDF the FS API made for the current content and GO keeps
+    def prepared_pdf_visualization
+      prepared = fs_pdf_source&.pdf_visualization
+      prepared.content if prepared&.downloadable?
+    end
+
+    def prepare_pdf_visualization(in_background: false)
+      prepared = prepared_pdf_visualization
+      return prepared if prepared
+
+      pdf = prepare_pdf_visualization_from_template || prepare_pdf_visualization_from_form(in_background: in_background)
       return pdf if pdf || fs_pdf_visualization_supported?
 
       prepare_pdf_visualization_from_html
     end
 
-    def prepare_pdf_visualization_from_form
-      return unless xml_content?
+    def prepare_pdf_visualization_from_form(in_background: false)
+      return unless form? && xml_content?
 
-      message.form.try(:pdf_visualization, self)
+      message.form.try(:pdf_visualization, self, in_background: in_background)
+    end
+
+    # The object the FS API makes the PDF of: for a signed form, the form inside it.
+    def fs_pdf_source
+      return @fs_pdf_source if defined?(@fs_pdf_source)
+
+      @fs_pdf_source = if fs_pdf_visualization_enabled?
+        try(:nested_message_objects)&.find(&:fs_pdf_visualization_supported?) || (self if fs_pdf_visualization_supported?)
+      end
     end
 
     def fs_pdf_visualization_supported?
-      xml_content? && message.form.try(:pdf_visualization_supported?, self)
+      return @fs_pdf_visualization_supported if defined?(@fs_pdf_visualization_supported)
+
+      @fs_pdf_visualization_supported = fs_pdf_visualization_enabled? && xml_content?
+    end
+
+    # The cheap checks, a thread page asks them for each of its messages
+    def fs_pdf_visualization_enabled?
+      form? && message.tenant.feature_enabled?(:fs_pdf_visualization) && message.form.try(:pdf_visualization_supported?, self)
+    end
+
+    def reload(*)
+      remove_instance_variable(:@fs_pdf_source) if defined?(@fs_pdf_source)
+      remove_instance_variable(:@fs_pdf_visualization_supported) if defined?(@fs_pdf_visualization_supported)
+      super
     end
 
     def xml_content?

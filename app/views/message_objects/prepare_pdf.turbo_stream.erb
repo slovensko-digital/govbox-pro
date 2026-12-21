@@ -1,0 +1,7 @@
+<%= turbo_stream.replace dom_id(@message_object, :pdf_status) do %>
+  <%= render PdfStatusComponent.new(message_object: @message_object) %>
+<% end %>
+
+<%= turbo_stream.replace dom_id(@message_object, :pdf_menu_item) do %>
+  <%= render PdfMenuItemComponent.new(message_object: @message_object) %>
+<% end %>

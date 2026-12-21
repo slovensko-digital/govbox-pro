@@ -137,11 +137,68 @@ module Fs
       assert_equal "%PDF-1.7 fake", fs_api.pdf_visualization("123_456", "<dokument/>")
     end
 
-    test "pdf_visualization returns nil on error response" do
+    test "pdf_visualization returns nil on error response and logs why" do
       handler = pdf_visualization_handler(status: 422, content_type: "application/json", body: '{"result":"FAIL","message":"unsupported"}')
       fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
+      warnings = []
 
-      assert_nil fs_api.pdf_visualization("123_456", "<dokument/>")
+      Rails.logger.stub(:warn, ->(message) { warnings << message }) do
+        assert_nil fs_api.pdf_visualization("123_456", "<dokument/>")
+      end
+
+      assert_equal [ 'FS PDF visualization of 123_456 failed with 422: {"result":"FAIL","message":"unsupported"}' ], warnings
+    end
+
+    test "pdf_visualization in the background asks once and tells when to ask again: after Retry-After, or 30 s without it" do
+      ingress_busy = OpenStruct.new(body: "<html>503</html>", status: 503, headers: { "content-type" => "text/html" })
+      handler = pdf_visualization_responses(busy_response(retry_after: 45), ingress_busy)
+      fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
+
+      retry_afters = fs_api.stub(:sleep, ->(*) { flunk "the caller decides how to wait, not the API client" }) do
+        2.times.map { assert_raises(Fs::Api::PdfVisualizationBusy) { fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true) }.retry_after }
+      end
+
+      assert_equal [ 45, 30 ], retry_afters
+      assert_equal [ Fs::Api::PDF_VISUALIZATION_TIMEOUT ] * 2, handler.timeouts
+    end
+    test "pdf_visualization does not ask again when the FS API rejects the form" do
+      handler = pdf_visualization_responses(OpenStruct.new(body: '{"result":"FAIL"}', status: 500, headers: { "content-type" => "application/json" }))
+      fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
+
+      assert_nil fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true)
+      assert_equal 1, handler.posts
+    end
+
+    test "pdf_visualization for a person waiting on it asks once and gives up before the ingress does" do
+      handler = pdf_visualization_responses(busy_response, busy_response)
+      fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
+
+      assert_raises(Fs::Api::PdfVisualizationUnavailable) { fs_api.pdf_visualization("123_456", "<dokument/>") }
+      assert_equal 1, handler.posts
+      assert_equal [ Fs::Api::PDF_VISUALIZATION_INTERACTIVE_TIMEOUT ], handler.timeouts
+      assert_operator Fs::Api::PDF_VISUALIZATION_INTERACTIVE_TIMEOUT, :<, 60, "nginx ingress answers 504 after its default 60 s"
+    end
+
+    test "pdf_visualization tells the FS API is unavailable and logs why when it does not answer in time" do
+      handler = pdf_visualization_responses(Faraday::TimeoutError.new("timeout"))
+      fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
+      warnings = []
+
+      Rails.logger.stub(:warn, ->(message) { warnings << message }) do
+        assert_raises(Fs::Api::PdfVisualizationUnavailable) { fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true) }
+      end
+
+      assert_equal [ "FS PDF visualization of 123_456 failed with Faraday::TimeoutError: timeout" ], warnings
+    end
+
+    test "pdf_visualization tells a form too large to visualize apart, so nobody asks again" do
+      too_large = OpenStruct.new(body: '{"result":"FAIL","message":"Form XML is too large to visualize as PDF: 596 kB"}', status: 413,
+                                 headers: { "content-type" => "application/json" })
+      handler = pdf_visualization_responses(too_large)
+      fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
+
+      assert_raises(Fs::Api::PdfVisualizationTooLarge) { fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true) }
+      assert_equal 1, handler.posts
     end
 
     test "pdf_visualization returns nil when the response is not a pdf" do
@@ -201,6 +258,35 @@ module Fs
           response
         end
       end
+    end
+
+    def pdf_visualization_responses(*responses)
+      Class.new do
+        class << self
+          attr_accessor :responses, :posts, :timeouts
+        end
+
+        self.responses = responses
+        self.posts = 0
+        self.timeouts = []
+
+        def self.post(*)
+          self.posts += 1
+          request = OpenStruct.new(options: OpenStruct.new)
+          yield request
+          timeouts << request.options.timeout
+
+          response = responses.shift
+          raise response if response.is_a?(Exception)
+
+          response
+        end
+      end
+    end
+
+    def busy_response(retry_after: 30)
+      OpenStruct.new(body: '{"result":"FAIL","message":"Too many PDF visualizations in flight, try again later"}',
+                     status: 503, headers: { "content-type" => "application/json", "retry-after" => retry_after.to_s })
     end
   end
 end

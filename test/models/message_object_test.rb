@@ -306,7 +306,7 @@ class MessageObjectTest < ActiveSupport::TestCase
     message_object = fs_message_object(pdf_supported: true, feature_enabled: true)
 
     fs_api = Minitest::Mock.new
-    fs_api.expect :pdf_visualization, "%PDF-bytes", [message_object.message.form.identifier, message_object.unsigned_content]
+    fs_api.expect :pdf_visualization, "%PDF-bytes", [message_object.message.form.identifier, message_object.unsigned_content], in_background: false
 
     FsEnvironment.fs_client.stub :api, ->(api_connection:) { fs_api } do
       assert_equal "%PDF-bytes", message_object.prepare_pdf_visualization
@@ -320,7 +320,7 @@ class MessageObjectTest < ActiveSupport::TestCase
     message_object.message.update!(html_visualization: "<p>stara vizualizacia</p>")
 
     fs_api = Minitest::Mock.new
-    fs_api.expect :pdf_visualization, nil, [message_object.message.form.identifier, message_object.unsigned_content]
+    fs_api.expect :pdf_visualization, nil, [message_object.message.form.identifier, message_object.unsigned_content], in_background: false
 
     FsEnvironment.fs_client.stub :api, ->(api_connection:) { fs_api } do
       assert_nil message_object.prepare_pdf_visualization
@@ -337,7 +337,7 @@ class MessageObjectTest < ActiveSupport::TestCase
     message_object.message.update!(html_visualization: "<p>stara vizualizacia</p>")
 
     fs_api = Minitest::Mock.new
-    fs_api.expect :pdf_visualization, "%PDF-bytes", [message_object.message.form.identifier, xml_content]
+    fs_api.expect :pdf_visualization, "%PDF-bytes", [message_object.message.form.identifier, xml_content], in_background: false
 
     FsEnvironment.fs_client.stub :api, ->(api_connection:) { fs_api } do
       assert message_object.downloadable_as_pdf?
@@ -345,6 +345,26 @@ class MessageObjectTest < ActiveSupport::TestCase
     end
 
     fs_api.verify
+  end
+
+  test "prepare_pdf_visualization lets the caller tell a busy FS API from a form it cannot make" do
+    message_object = fs_message_object(pdf_supported: true, feature_enabled: true)
+    unavailable = Object.new
+    def unavailable.pdf_visualization(*, **) = raise(Fs::Api::PdfVisualizationUnavailable, "busy")
+
+    FsEnvironment.fs_client.stub :api, ->(api_connection:) { unavailable } do
+      assert_raises(Fs::Api::PdfVisualizationUnavailable) { message_object.prepare_pdf_visualization }
+      assert_raises(Fs::Api::PdfVisualizationUnavailable) { message_object.prepare_pdf_visualization(in_background: true) }
+    end
+  end
+
+  test "an xml attachment of an FS form message is not sent to the FS API as the form" do
+    form = fs_message_object(pdf_supported: true, feature_enabled: true)
+    attachment = form.message.objects.build(name: "priloha.xml", mimetype: "application/xml", object_type: "ATTACHMENT",
+                                            message_object_datum: MessageObjectDatum.new(blob: form.content))
+
+    assert form.fs_pdf_visualization_supported?
+    assert_not attachment.fs_pdf_visualization_supported?
   end
 
   test "prepare_pdf_visualization falls back to the html visualization without an fs form" do
@@ -372,6 +392,41 @@ class MessageObjectTest < ActiveSupport::TestCase
     message_object = fs_message_object(pdf_supported: true, feature_enabled: false)
 
     assert_not message_object.downloadable_as_pdf?
+  end
+
+  test "a tenant without FS PDFs does not look into its signed forms for one" do
+    form = signed_fs_form(pdf_supported: true, feature_enabled: false)
+    form.message.tenant
+
+    assert_no_queries_match(/nested_message_objects|fs_forms/) do
+      assert_nil form.fs_pdf_source
+      assert_not form.fs_pdf_visualization_supported?
+    end
+  end
+
+  test "the FS PDF source of a form is looked up once for everything a page shows about it" do
+    form = signed_fs_form(pdf_supported: true, feature_enabled: true)
+
+    ActiveRecord::Base.uncached do # the query cache would answer the repeated lookups, but not spare the work around them
+      source = form.fs_pdf_source
+      assert form.fs_pdf_visualization_supported?
+
+      assert_no_queries do
+        assert_equal source, form.fs_pdf_source
+        assert form.fs_pdf_visualization_supported?
+      end
+    end
+  end
+
+  test "a reloaded form looks its FS PDF source up again" do
+    form = signed_fs_form(pdf_supported: true, feature_enabled: false)
+    assert_nil form.fs_pdf_source
+
+    form.tenant.enable_feature(:fs_pdf_visualization, force: true)
+    form.reload
+
+    assert form.fs_pdf_source
+    assert form.fs_pdf_visualization_supported?
   end
 
   test "mark_signed_by_user removes SignatureRequestedFrom SignerGroup, SignatureRequested Tags and adds SignedBy, Signed Tags after message object is signed by a signer user" do
@@ -458,5 +513,15 @@ class MessageObjectTest < ActiveSupport::TestCase
     message_object.tenant.enable_feature(:fs_pdf_visualization, force: true) if feature_enabled
 
     message_object
+  end
+
+  # As a thread page loads it.
+  def signed_fs_form(pdf_supported:, feature_enabled:)
+    message_object = fs_message_object(pdf_supported: pdf_supported, feature_enabled: feature_enabled)
+    xml_content = message_object.content
+    message_object.update!(is_signed: true, mimetype: "application/vnd.etsi.asic-e+zip")
+    message_object.nested_message_objects.create!(name: "form.xml", mimetype: "application/xml", content: xml_content)
+
+    MessageObject.find(message_object.id)
   end
 end

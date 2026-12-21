@@ -130,4 +130,42 @@ class MessageTest < ActiveSupport::TestCase
 
     assert_equal expected_summary, message.export_summary
   end
+
+  test "a message ZIP keeps its originals when a PDF of it cannot be made" do
+    object = message_objects(:fs_accountants_dphv21_form)
+    answers = [ nil, ->(**) { raise Fs::Api::PdfVisualizationUnavailable, "busy" }, ->(**) { raise Fs::Api::PdfVisualizationTooLarge, "596 kB" } ]
+
+    answers.each { |pdf| assert_equal [ "originaly/#{object.name}", "chybajuce-pdf.txt" ], message_export_entries(object, pdf: pdf).keys }
+  end
+
+  test "a message ZIP lists the PDFs it is missing" do
+    object = message_objects(:fs_accountants_dphv21_form)
+
+    note = message_export_entries(object, pdf: ->(**) { raise Fs::Api::PdfVisualizationTooLarge, "596 kB" })["chybajuce-pdf.txt"]
+    assert_equal "Tieto PDF sa nepodarilo pripraviť, v ZIP sú len ich originály:\n- #{MessageObjectHelper.pdf_name(object)}\n", note
+  end
+
+  test "a message ZIP whose PDFs were all made has no note about missing PDFs" do
+    object = message_objects(:fs_accountants_dphv21_form)
+
+    entries = message_export_entries(object, pdf: "%PDF-ok")
+    assert_equal 2, entries.size
+    assert_not_includes entries.keys, "chybajuce-pdf.txt"
+  end
+
+  private
+
+  def message_export_entries(object, pdf:)
+    zip = object.stub(:nested_message_objects, []) do
+      object.stub(:downloadable_as_pdf?, true) do
+        object.stub(:prepare_pdf_visualization, pdf) do
+          object.message.stub(:objects, [ object ]) { object.message.prepare_message_export }
+        end
+      end
+    end
+
+    entries = {}
+    Zip::InputStream.open(StringIO.new(zip)) { |stream| while (entry = stream.get_next_entry) do entries[entry.name] = stream.read.force_encoding("UTF-8") end }
+    entries
+  end
 end
