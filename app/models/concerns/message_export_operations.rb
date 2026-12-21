@@ -6,10 +6,12 @@ module MessageExportOperations
   included do
     def prepare_message_export
       file_names = []
+      @missing_pdfs = []
 
       ::Zip::OutputStream.write_buffer do |zip|
         prepare_original_objects(zip, file_names)
         prepare_print_objects(zip, file_names)
+        write_missing_pdfs(zip) if @missing_pdfs.any?
       end.string
     end
 
@@ -65,9 +67,15 @@ module MessageExportOperations
     end
 
     def print_pdf(object)
-      object.prepare_pdf_visualization
+      object.prepare_pdf_visualization.tap { |pdf| @missing_pdfs << MessageObjectHelper.pdf_name(object) unless pdf }
     rescue Fs::Api::PdfVisualizationUnavailable, Fs::Api::PdfVisualizationTooLarge
+      @missing_pdfs << MessageObjectHelper.pdf_name(object)
       nil
+    end
+
+    def write_missing_pdfs(zip)
+      zip.put_next_entry("chybajuce-pdf.txt")
+      zip.write("Tieto PDF sa nepodarilo pripraviť, v ZIP sú len ich originály:\n#{@missing_pdfs.map { |name| "- #{name}\n" }.join}")
     end
 
     def unique_name_within_message(message_object, other_file_names, pdf: false)

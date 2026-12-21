@@ -135,7 +135,22 @@ class MessageTest < ActiveSupport::TestCase
     object = message_objects(:fs_accountants_dphv21_form)
     answers = [ nil, ->(**) { raise Fs::Api::PdfVisualizationUnavailable, "busy" }, ->(**) { raise Fs::Api::PdfVisualizationTooLarge, "596 kB" } ]
 
-    answers.each { |pdf| assert_equal [ "originaly/#{object.name}" ], message_export_entries(object, pdf: pdf) }
+    answers.each { |pdf| assert_equal [ "originaly/#{object.name}", "chybajuce-pdf.txt" ], message_export_entries(object, pdf: pdf).keys }
+  end
+
+  test "a message ZIP lists the PDFs it is missing" do
+    object = message_objects(:fs_accountants_dphv21_form)
+
+    note = message_export_entries(object, pdf: ->(**) { raise Fs::Api::PdfVisualizationTooLarge, "596 kB" })["chybajuce-pdf.txt"]
+    assert_equal "Tieto PDF sa nepodarilo pripraviť, v ZIP sú len ich originály:\n- #{MessageObjectHelper.pdf_name(object)}\n", note
+  end
+
+  test "a message ZIP whose PDFs were all made has no note about missing PDFs" do
+    object = message_objects(:fs_accountants_dphv21_form)
+
+    entries = message_export_entries(object, pdf: "%PDF-ok")
+    assert_equal 2, entries.size
+    assert_not_includes entries.keys, "chybajuce-pdf.txt"
   end
 
   private
@@ -149,8 +164,8 @@ class MessageTest < ActiveSupport::TestCase
       end
     end
 
-    names = []
-    Zip::InputStream.open(StringIO.new(zip)) { |stream| while (entry = stream.get_next_entry) do names << entry.name end }
-    names
+    entries = {}
+    Zip::InputStream.open(StringIO.new(zip)) { |stream| while (entry = stream.get_next_entry) do entries[entry.name] = stream.read.force_encoding("UTF-8") end }
+    entries
   end
 end
