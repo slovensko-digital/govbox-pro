@@ -30,6 +30,10 @@ class MessageObjectsApiTest < ActionDispatch::IntegrationTest
     assert_response :service_unavailable
     assert_equal "30", response.headers["Retry-After"]
 
+    get_fs_form_pdf(answer: ->(*, **) { raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 12) })
+    assert_response :service_unavailable
+    assert_equal "12", response.headers["Retry-After"]
+
     get_fs_form_pdf(answer: ->(*, **) { raise Fs::Api::PdfVisualizationTooLarge, "596 kB" })
     assert_response :content_too_large
   end
