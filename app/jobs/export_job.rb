@@ -75,7 +75,7 @@ class ExportJob < ApplicationJob
 
   def pdf_visualization(object, export:, file_path:)
     if @fs_api_outages.to_i >= FS_API_OUTAGE_AFTER && object.fs_pdf_visualization_supported?
-      return skip_pdf_visualization(export: export, file_path: file_path)
+      return object.prepared_pdf_visualization || skip_pdf_visualization(export: export, file_path: file_path)
     end
 
     busy_answers = 0

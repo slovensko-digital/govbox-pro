@@ -39,9 +39,15 @@ module PdfVisualizationOperations
       @content_digest = Digest::SHA256.hexdigest(digested)
     end
 
-    def prepare_pdf_visualization(in_background: false)
+    # The PDF the FS API made for the current content and GO keeps
+    def prepared_pdf_visualization
       prepared = fs_pdf_source&.pdf_visualization
-      return prepared.content if prepared&.downloadable?
+      prepared.content if prepared&.downloadable?
+    end
+
+    def prepare_pdf_visualization(in_background: false)
+      prepared = prepared_pdf_visualization
+      return prepared if prepared
 
       pdf = prepare_pdf_visualization_from_template || prepare_pdf_visualization_from_form(in_background: in_background)
       return pdf if pdf || fs_pdf_visualization_supported?

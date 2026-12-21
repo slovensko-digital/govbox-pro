@@ -271,6 +271,27 @@ class ExportJobTest < ActiveJob::TestCase
     assert_equal [ "%PDF-stored" ], zip_entry_contents(zip)
   end
 
+  test "a PDF prepared before is still exported after the FS API went down" do
+    export = pdf_export
+    export.update_settings('originals' => false)
+    object = fs_pdf_supported_form
+    object.prepare_pdf!.update!(status: :ready, content: "%PDF-stored")
+    fs_api = down_fs_api
+    job = ExportJob.new
+    job.instance_variable_set(:@fs_api_outages, ExportJob::FS_API_OUTAGE_AFTER)
+    zip = nil
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      zip = ::Zip::OutputStream.write_buffer do |stream|
+        job.write_object(object, export: export, zip: stream, used_paths: Set.new)
+      end
+    end
+
+    assert_equal [ "%PDF-stored" ], zip_entry_contents(zip)
+    assert_empty export.skipped_pdf_paths
+    assert_empty fs_api.calls
+  end
+
   test "an export asks the FS API again when the stored PDF was made for older content" do
     export = pdf_export
     export.update_settings('originals' => false)
