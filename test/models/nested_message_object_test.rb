@@ -13,6 +13,6 @@ class NestedMessageObjectTest < ActiveSupport::TestCase
     assert_not nested.downloadable_as_pdf?
 
     nested.message.tenant.enable_feature(:fs_pdf_visualization, force: true)
-    assert nested.downloadable_as_pdf?
+    assert nested.reload.downloadable_as_pdf?
   end
 end

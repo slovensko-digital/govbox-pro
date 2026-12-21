@@ -394,6 +394,41 @@ class MessageObjectTest < ActiveSupport::TestCase
     assert_not message_object.downloadable_as_pdf?
   end
 
+  test "a tenant without FS PDFs does not look into its signed forms for one" do
+    form = signed_fs_form(pdf_supported: true, feature_enabled: false)
+    form.message.tenant
+
+    assert_no_queries_match(/nested_message_objects|fs_forms/) do
+      assert_nil form.fs_pdf_source
+      assert_not form.fs_pdf_visualization_supported?
+    end
+  end
+
+  test "the FS PDF source of a form is looked up once for everything a page shows about it" do
+    form = signed_fs_form(pdf_supported: true, feature_enabled: true)
+
+    ActiveRecord::Base.uncached do # the query cache would answer the repeated lookups, but not spare the work around them
+      source = form.fs_pdf_source
+      assert form.fs_pdf_visualization_supported?
+
+      assert_no_queries do
+        assert_equal source, form.fs_pdf_source
+        assert form.fs_pdf_visualization_supported?
+      end
+    end
+  end
+
+  test "a reloaded form looks its FS PDF source up again" do
+    form = signed_fs_form(pdf_supported: true, feature_enabled: false)
+    assert_nil form.fs_pdf_source
+
+    form.tenant.enable_feature(:fs_pdf_visualization, force: true)
+    form.reload
+
+    assert form.fs_pdf_source
+    assert form.fs_pdf_visualization_supported?
+  end
+
   test "mark_signed_by_user removes SignatureRequestedFrom SignerGroup, SignatureRequested Tags and adds SignedBy, Signed Tags after message object is signed by a signer user" do
     message_object = message_objects(:ssd_main_draft_to_be_signed4_draft_form)
     user = users(:ssd_signer)
@@ -478,5 +513,15 @@ class MessageObjectTest < ActiveSupport::TestCase
     message_object.tenant.enable_feature(:fs_pdf_visualization, force: true) if feature_enabled
 
     message_object
+  end
+
+  # As a thread page loads it.
+  def signed_fs_form(pdf_supported:, feature_enabled:)
+    message_object = fs_message_object(pdf_supported: pdf_supported, feature_enabled: feature_enabled)
+    xml_content = message_object.content
+    message_object.update!(is_signed: true, mimetype: "application/vnd.etsi.asic-e+zip")
+    message_object.nested_message_objects.create!(name: "form.xml", mimetype: "application/xml", content: xml_content)
+
+    MessageObject.find(message_object.id)
   end
 end

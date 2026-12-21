@@ -20,7 +20,11 @@ module PdfVisualizationOperations
     end
 
     def content_digest
-      Digest::SHA256.hexdigest(content.to_s)
+      digested = content.to_s
+      return @content_digest if @digested_content.equal?(digested)
+
+      @digested_content = digested
+      @content_digest = Digest::SHA256.hexdigest(digested)
     end
 
     def prepare_pdf_visualization(in_background: false)
@@ -41,11 +45,28 @@ module PdfVisualizationOperations
 
     # The object the FS API makes the PDF of: for a signed form, the form inside it.
     def fs_pdf_source
-      try(:nested_message_objects)&.find(&:fs_pdf_visualization_supported?) || (self if fs_pdf_visualization_supported?)
+      return @fs_pdf_source if defined?(@fs_pdf_source)
+
+      @fs_pdf_source = if fs_pdf_visualization_enabled?
+        try(:nested_message_objects)&.find(&:fs_pdf_visualization_supported?) || (self if fs_pdf_visualization_supported?)
+      end
     end
 
     def fs_pdf_visualization_supported?
-      form? && xml_content? && message.form.try(:pdf_visualization_supported?, self)
+      return @fs_pdf_visualization_supported if defined?(@fs_pdf_visualization_supported)
+
+      @fs_pdf_visualization_supported = fs_pdf_visualization_enabled? && xml_content?
+    end
+
+    # The cheap checks, a thread page asks them for each of its messages
+    def fs_pdf_visualization_enabled?
+      form? && message.tenant.feature_enabled?(:fs_pdf_visualization) && message.form.try(:pdf_visualization_supported?, self)
+    end
+
+    def reload(*)
+      remove_instance_variable(:@fs_pdf_source) if defined?(@fs_pdf_source)
+      remove_instance_variable(:@fs_pdf_visualization_supported) if defined?(@fs_pdf_visualization_supported)
+      super
     end
 
     def xml_content?

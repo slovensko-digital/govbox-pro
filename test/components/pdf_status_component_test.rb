@@ -17,6 +17,21 @@ class PdfStatusComponentTest < ViewComponent::TestCase
     assert_no_text "PDF"
   end
 
+  test "a prepared PDF costs one digest of the form for both places the page shows it" do
+    @form.prepare_pdf!.update!(status: :ready, content: "%PDF")
+    form = MessageObject.find(@form.id)
+    digests = 0
+    hexdigest = Digest::SHA256.method(:hexdigest)
+
+    Digest::SHA256.stub(:hexdigest, ->(value) { digests += 1; hexdigest.call(value) }) do
+      render_inline(PdfStatusComponent.new(message_object: form))
+      render_inline(PdfMenuItemComponent.new(message_object: form))
+    end
+
+    assert_equal 1, digests
+    assert_link "Stiahnuť ako PDF"
+  end
+
   test "a PDF being prepared says so and that the user can keep working" do
     @form.prepare_pdf!
 
