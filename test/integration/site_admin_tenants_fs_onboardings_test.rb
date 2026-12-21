@@ -26,6 +26,7 @@ class SiteAdminTenantsFsOnboardingsTest < ActionDispatch::IntegrationTest
     assert_response :ok
     json_response = JSON.parse(response.body)
     assert json_response["id"].present?
+    assert_equal %w[fs_api fs_sync fs_html_visualization], Tenant.find(json_response["id"]).feature_flags
   end
 
   test "returns unauthorized for invalid token" do

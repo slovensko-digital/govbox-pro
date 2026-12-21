@@ -165,6 +165,8 @@ class Message < ApplicationRecord
   def build_html_visualization
     return self.html_visualization if self.html_visualization.present?
 
+    return if form.is_a?(Fs::Form)
+
     return unless form&.xslt_html
     return unless form_object&.unsigned_content
 

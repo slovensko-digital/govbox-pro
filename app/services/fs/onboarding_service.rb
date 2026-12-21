@@ -29,7 +29,7 @@ class Fs::OnboardingService
         tenant_user.save!
       end
 
-      tenant.feature_flags = %w[fs_api fs_sync]
+      tenant.feature_flags = %w[fs_api fs_sync fs_html_visualization]
       tenant.save!
 
       crm_identifier = trial ? "TRIAL GO - #{@tenant_name}" : @tenant_name

@@ -508,4 +508,52 @@ class Fs::MessageDraftTest < ActiveSupport::TestCase
 
     assert_no_match "html-visualization", message_draft.reload.build_html_visualization
   end
+
+  test "build_html_visualization uses TXT XSLT if the HTML is too large to be printed to PDF" do
+    message_draft = messages(:fs_accountants_draft_vp_danv24)
+    message_draft.tenant.enable_feature(:fs_html_visualization, force: true)
+    create_html_xslt(message_draft.form, '<div id="html-visualization"/>')
+
+    assert_match "html-visualization", message_draft.build_html_visualization
+
+    stub_const(Fs::MessageHelper, :MAX_HTML_SIZE, 10) do
+      html_visualization = message_draft.build_html_visualization
+
+      assert_no_match "html-visualization", html_visualization
+      assert_match "Text podania", html_visualization
+    end
+  end
+
+  test "build_html_visualization keeps too large HTML if the form has no TXT XSLT" do
+    message_draft = messages(:fs_accountants_draft_vp_danv24)
+    message_draft.tenant.enable_feature(:fs_html_visualization, force: true)
+    create_html_xslt(message_draft.form, '<div id="html-visualization"/>')
+    message_draft.form.related_documents.where(document_type: "CLS_F_XSLT_TXT_SGN").destroy_all
+
+    stub_const(Fs::MessageHelper, :MAX_HTML_SIZE, 10) do
+      assert_match "html-visualization", message_draft.build_html_visualization
+    end
+  end
+
+  test "build_html_visualization uses TXT XSLT and reports the error if the HTML XSLT fails" do
+    message_draft = messages(:fs_accountants_draft_vp_danv24)
+    message_draft.tenant.enable_feature(:fs_html_visualization, force: true)
+    create_html_xslt(message_draft.form, '<xsl:message terminate="yes">broken form</xsl:message>')
+
+    reported = []
+    html_visualization = Rollbar.stub(:error, ->(*args) { reported << args }) { message_draft.build_html_visualization }
+
+    assert_match "Text podania", html_visualization
+    assert_equal [{ message_id: message_draft.id, form: message_draft.form.slug }], reported.map(&:last)
+  end
+
+  private
+
+  def create_html_xslt(form, body)
+    form.related_documents.create!(document_type: "CLS_F_XSLT_HTML", language: "sk", data: <<~XSLT)
+      <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><html><body>#{body}</body></html></xsl:template>
+      </xsl:stylesheet>
+    XSLT
+  end
 end
