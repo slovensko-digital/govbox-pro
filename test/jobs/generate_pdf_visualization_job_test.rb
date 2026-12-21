@@ -72,6 +72,18 @@ class GeneratePdfVisualizationJobTest < ActiveJob::TestCase
     assert @visualization.reload.failed?
   end
 
+  test "answers lost to timeouts do not shorten the wait for a free slot" do
+    answers = [ -> { raise Fs::Api::PdfVisualizationUnavailable, "Faraday::TimeoutError" } ] * 2
+    fs_api = fs_api_answering { (answers.shift || -> { raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 30) }).call }
+
+    FsEnvironment.fs_client.stub(:api, fs_api) do
+      perform_enqueued_jobs { GeneratePdfVisualizationJob.perform_later(@visualization) }
+    end
+
+    assert_equal 2 + Fs::Api::PDF_VISUALIZATION_ATTEMPTS, fs_api.calls.size
+    assert @visualization.reload.failed?
+  end
+
   test "an FS API that does not answer is asked again and, still silent after the last attempt, the PDF is marked as failed" do
     fs_api = fs_api_answering { raise Fs::Api::PdfVisualizationUnavailable, "Faraday::TimeoutError" }
 
