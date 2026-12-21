@@ -107,6 +107,53 @@ class GeneratePdfVisualizationJobTest < ActiveJob::TestCase
     assert_not @visualization.reload.downloadable?
   end
 
+  test "a form found too large after it was changed and prepared again goes on preparing the new content" do
+    fs_api = fs_api_answering do
+      change_form_and_prepare_again
+      raise Fs::Api::PdfVisualizationTooLarge, "596 kB"
+    end
+
+    assert_enqueued_jobs 1, only: GeneratePdfVisualizationJob do
+      FsEnvironment.fs_client.stub(:api, fs_api) { GeneratePdfVisualizationJob.perform_now(@visualization) }
+    end
+
+    assert @visualization.reload.preparing?
+  end
+
+  test "a PDF failing for the old content does not overwrite the PDF already made for the new content" do
+    answers = 0
+    fs_api = fs_api_answering do
+      answers += 1
+      next "%PDF-of-new-content" if answers > 1
+
+      change_form_and_prepare_again
+      perform_enqueued_jobs(only: GeneratePdfVisualizationJob)
+      raise Fs::Api::PdfVisualizationTooLarge, "596 kB"
+    end
+
+    FsEnvironment.fs_client.stub(:api, fs_api) { GeneratePdfVisualizationJob.perform_now(@visualization) }
+
+    assert @visualization.reload.downloadable?
+    assert_equal "%PDF-of-new-content", @visualization.content
+  end
+
+  test "an FS API busy to the last attempt for the old content does not fail the PDF of the new content" do
+    answers = 0
+    fs_api = fs_api_answering do
+      answers += 1
+      change_form_and_prepare_again if answers == Fs::Api::PDF_VISUALIZATION_ATTEMPTS
+      raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 30)
+    end
+
+    FsEnvironment.fs_client.stub(:api, fs_api) do
+      perform_enqueued_jobs(only: ->(_job) { answers < Fs::Api::PDF_VISUALIZATION_ATTEMPTS }) do
+        GeneratePdfVisualizationJob.perform_later(@visualization)
+      end
+    end
+
+    assert @visualization.reload.preparing?
+  end
+
   test "an unexpected error marks the PDF as failed instead of retrying forever" do
     fs_api = fs_api_answering { raise "Grover: page crashed" }
     reported = []
@@ -123,6 +170,11 @@ class GeneratePdfVisualizationJobTest < ActiveJob::TestCase
   end
 
   private
+
+  def change_form_and_prepare_again
+    @form.message_object_datum.update_column(:blob, "<changed/>")
+    @form.reload.prepare_pdf!
+  end
 
   def fs_api_answering(&answer)
     Class.new do
