@@ -8,7 +8,7 @@ class GeneratePdfVisualizationJobTest < ActiveJob::TestCase
     @visualization = @form.prepare_pdf!
   end
 
-  test "stores the PDF the FS API made, waiting for it like an export does" do
+  test "stores the PDF the FS API made, giving it as long as an export does" do
     fs_api = fs_api_answering { "%PDF-stored" }
 
     FsEnvironment.fs_client.stub(:api, fs_api) { GeneratePdfVisualizationJob.perform_now(@visualization) }
@@ -50,8 +50,30 @@ class GeneratePdfVisualizationJobTest < ActiveJob::TestCase
     assert_equal 1, fs_api.calls.size
   end
 
-  test "a busy FS API is asked again and, still busy after the last attempt, the PDF is marked as failed" do
-    fs_api = fs_api_answering { raise Fs::Api::PdfVisualizationUnavailable, "busy" }
+  test "a busy FS API is asked again when it has a free slot, waiting in the queue instead of in a worker" do
+    fs_api = fs_api_answering { raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 45) }
+
+    freeze_time do
+      FsEnvironment.fs_client.stub(:api, fs_api) { GeneratePdfVisualizationJob.perform_now(@visualization) }
+
+      assert_enqueued_with(job: GeneratePdfVisualizationJob, args: [ @visualization ], at: 45.seconds.from_now)
+    end
+    assert @visualization.reload.preparing?
+  end
+
+  test "an FS API busy on every attempt marks the PDF as failed" do
+    fs_api = fs_api_answering { raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 30) }
+
+    FsEnvironment.fs_client.stub(:api, fs_api) do
+      perform_enqueued_jobs { GeneratePdfVisualizationJob.perform_later(@visualization) }
+    end
+
+    assert_equal Fs::Api::PDF_VISUALIZATION_ATTEMPTS, fs_api.calls.size
+    assert @visualization.reload.failed?
+  end
+
+  test "an FS API that does not answer is asked again and, still silent after the last attempt, the PDF is marked as failed" do
+    fs_api = fs_api_answering { raise Fs::Api::PdfVisualizationUnavailable, "Faraday::TimeoutError" }
 
     FsEnvironment.fs_client.stub(:api, fs_api) do
       perform_enqueued_jobs { GeneratePdfVisualizationJob.perform_later(@visualization) }

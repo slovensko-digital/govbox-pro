@@ -7,12 +7,23 @@ module Fs
     class PdfVisualizationUnavailable < StandardError; end
     class PdfVisualizationTooLarge < StandardError; end
 
+    # The FS API makes only a few PDFs at a time and tells when it has a free slot again
+    class PdfVisualizationBusy < PdfVisualizationUnavailable
+      attr_reader :retry_after
+
+      def initialize(message = nil, retry_after:)
+        super(message)
+        @retry_after = retry_after
+      end
+    end
+
     AUTHENTICATION_ERROR_STATUSES = [401, 403].freeze
     # FS API answers 502 "Temporary PFS error: ..." when the FS does not answer, e.g. during its outage
     TEMPORARY_ERROR_STATUS = 502
     TEMPORARY_ERROR_MESSAGE = "Temporary PFS error"
     HTTP_TIMEOUT = 900
     PDF_VISUALIZATION_TIMEOUT = 240
+    # How many times a caller with nobody waiting on it asks a busy FS API
     PDF_VISUALIZATION_ATTEMPTS = 10
     PDF_VISUALIZATION_INTERACTIVE_TIMEOUT = 50
     DEFAULT_HANDLER = Faraday.new(request: { timeout: HTTP_TIMEOUT })
@@ -43,26 +54,21 @@ module Fs
       request(:post, "forms/parse", { content: Base64.strict_encode64(content) })[:body]
     end
 
+    # Asks once, a caller with nobody waiting on it asks again after PdfVisualizationBusy#retry_after.
     def pdf_visualization(form_identifier, content, in_background: false)
-      attempts, timeout = in_background ? [PDF_VISUALIZATION_ATTEMPTS, PDF_VISUALIZATION_TIMEOUT] : [1, PDF_VISUALIZATION_INTERACTIVE_TIMEOUT]
+      asked_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      response = @handler.post(
+        "#{@url}/api/v1/pdf-visualizations",
+        { form_identifier: form_identifier, content: Base64.strict_encode64(content) },
+        jwt_header
+      ) { |request| request.options.timeout = in_background ? PDF_VISUALIZATION_TIMEOUT : PDF_VISUALIZATION_INTERACTIVE_TIMEOUT }
+      return response.body if response.status == 200 && response.headers["content-type"].to_s.include?("application/pdf")
 
-      attempts.times do |attempt|
-        asked_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        response = @handler.post(
-          "#{@url}/api/v1/pdf-visualizations",
-          { form_identifier: form_identifier, content: Base64.strict_encode64(content) },
-          jwt_header
-        ) { |request| request.options.timeout = timeout }
-        return response.body if response.status == 200 && response.headers["content-type"].to_s.include?("application/pdf")
+      Rails.logger.warn("FS PDF visualization of #{form_identifier} failed with #{response.status}: #{response.body.to_s.truncate(500)}")
+      raise PdfVisualizationTooLarge, response.body.to_s.truncate(500) if response.status == 413
+      return nil unless response.status == 503
 
-        Rails.logger.warn("FS PDF visualization of #{form_identifier} failed with #{response.status}: #{response.body.to_s.truncate(500)}")
-        raise PdfVisualizationTooLarge, response.body.to_s.truncate(500) if response.status == 413
-        return nil unless response.status == 503
-
-        wait_for_pdf_visualization_slot(response, asked_at) if in_background && attempt < attempts - 1
-      end
-
-      raise PdfVisualizationUnavailable, "FS API stayed busy visualizing #{form_identifier}"
+      raise PdfVisualizationBusy.new("FS API is busy visualizing #{form_identifier}", retry_after: pdf_visualization_retry_after(response, asked_at))
     rescue Faraday::Error => error
       Rails.logger.warn("FS PDF visualization of #{form_identifier} failed with #{error.class}: #{error.message}")
       raise PdfVisualizationUnavailable, "#{error.class}: #{error.message}"
@@ -180,9 +186,9 @@ module Fs
       }
     end
 
-    def wait_for_pdf_visualization_slot(response, asked_at)
+    def pdf_visualization_retry_after(response, asked_at)
       waited = Process.clock_gettime(Process::CLOCK_MONOTONIC) - asked_at
-      sleep([(response.headers["retry-after"] || 30).to_i - waited, 0].max)
+      [(response.headers["retry-after"] || 30).to_i - waited, 0].max.ceil
     end
 
     def handle_response_error(error)

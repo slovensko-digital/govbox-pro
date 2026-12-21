@@ -16,7 +16,7 @@ class PdfVisualization < ApplicationRecord
 
   enum :status, { pending: 0, ready: 1, failed: 2, too_large: 3 }
 
-  # The job asks the FS API up to 3 times, each time up to 10 requests of 4 minutes.
+  # The job asks the FS API up to 10 times, each request up to 4 minutes, waiting in the queue between them.
   PREPARING_AT_MOST = 3.hours
 
   after_save_commit :broadcast_to_message

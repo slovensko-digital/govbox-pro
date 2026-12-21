@@ -10,6 +10,15 @@ class GeneratePdfVisualizationJob < ApplicationJob
     job.arguments.first.failed!
   end
 
+  # Waits for a free slot of the FS API in the queue, not in a worker thread.
+  rescue_from Fs::Api::PdfVisualizationBusy do |error|
+    if executions < Fs::Api::PDF_VISUALIZATION_ATTEMPTS
+      retry_job(wait: error.retry_after)
+    else
+      arguments.first.failed!
+    end
+  end
+
   def perform(pdf_visualization)
     requested_for = pdf_visualization.content_digest
     pdf = pdf_visualization.owner.prepare_pdf_visualization_from_form(in_background: true)

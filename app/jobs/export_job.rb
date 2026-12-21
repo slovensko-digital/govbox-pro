@@ -78,8 +78,17 @@ class ExportJob < ApplicationJob
       return skip_pdf_visualization(export: export, file_path: file_path)
     end
 
-    object.prepare_pdf_visualization(in_background: true) ||
-      skip_pdf_visualization(export: export, file_path: file_path, error: PdfVisualizationFailed.new(pdf_visualization_failure(object)))
+    busy_answers = 0
+    begin
+      object.prepare_pdf_visualization(in_background: true) ||
+        skip_pdf_visualization(export: export, file_path: file_path, error: PdfVisualizationFailed.new(pdf_visualization_failure(object)))
+    rescue Fs::Api::PdfVisualizationBusy => error
+      busy_answers += 1
+      raise if busy_answers >= Fs::Api::PDF_VISUALIZATION_ATTEMPTS
+
+      sleep(error.retry_after) # nobody waits on an export
+      retry
+    end
   rescue Fs::Api::PdfVisualizationTooLarge
     skip_pdf_visualization(export: export, file_path: file_path)
   rescue Fs::Api::PdfVisualizationUnavailable => error

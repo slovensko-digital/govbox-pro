@@ -291,6 +291,53 @@ class ExportJobTest < ActiveJob::TestCase
     assert_equal 1, fs_api.calls.size
   end
 
+  test "an export waits out a busy FS API and asks again, as nobody is waiting on it" do
+    export = pdf_export
+    export.update_settings('originals' => false)
+    object = fs_pdf_supported_form
+    answers = [ -> { raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 7) }, -> { raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 3) }, -> { "%PDF-after-waiting" } ]
+    fs_api = Class.new do
+      define_method(:pdf_visualization) { |*, **| answers.shift.call }
+    end.new
+    job = ExportJob.new
+    slept = []
+    zip = nil
+
+    FsEnvironment.fs_client.stub :api, fs_api do
+      job.stub(:sleep, ->(seconds) { slept << seconds }) do
+        zip = ::Zip::OutputStream.write_buffer do |stream|
+          job.write_object(object, export: export, zip: stream, used_paths: Set.new)
+        end
+      end
+    end
+
+    assert_equal [ 7, 3 ], slept
+    assert_equal [ "%PDF-after-waiting" ], zip_entry_contents(zip)
+    assert_empty export.skipped_pdf_paths
+  end
+
+  test "an FS API busy on every attempt leaves the form out and counts as unavailable" do
+    export = pdf_export
+    fs_api = Class.new do
+      def calls = @calls ||= []
+
+      def pdf_visualization(*, **options)
+        calls << options
+        raise Fs::Api::PdfVisualizationBusy.new("busy", retry_after: 30)
+      end
+    end.new
+    job = ExportJob.new
+
+    reported = reported_errors do
+      job.stub(:sleep, nil) { export_pdfs(export, fs_api, times: 1, job: job) }
+    end
+
+    assert_equal Fs::Api::PDF_VISUALIZATION_ATTEMPTS, fs_api.calls.size
+    assert_equal 1, export.skipped_pdf_paths.size
+    assert_equal [ Fs::Api::PdfVisualizationBusy ], reported.map(&:class)
+    assert_equal 1, job.instance_variable_get(:@fs_api_outages)
+  end
+
   test "an FS API unavailable again and again stops the export waiting on it for the rest of its forms" do
     export = pdf_export
     fs_api = down_fs_api
@@ -542,9 +589,8 @@ class ExportJobTest < ActiveJob::TestCase
     end.new
   end
 
-  def export_pdfs(export, fs_api, times:)
+  def export_pdfs(export, fs_api, times:, job: ExportJob.new)
     object = fs_pdf_supported_form
-    job = ExportJob.new
     used_paths = Set.new
 
     FsEnvironment.fs_client.stub :api, fs_api do

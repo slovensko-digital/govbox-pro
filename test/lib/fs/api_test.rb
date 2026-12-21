@@ -149,29 +149,17 @@ module Fs
       assert_equal [ 'FS PDF visualization of 123_456 failed with 422: {"result":"FAIL","message":"unsupported"}' ], warnings
     end
 
-    test "pdf_visualization in the background waits out Retry-After, or 30 s without it, and asks again while busy" do
+    test "pdf_visualization in the background asks once and tells when to ask again: after Retry-After, or 30 s without it" do
       ingress_busy = OpenStruct.new(body: "<html>503</html>", status: 503, headers: { "content-type" => "text/html" })
-      handler = pdf_visualization_responses(busy_response, ingress_busy, OpenStruct.new(body: "%PDF-1.7 fake", status: 200, headers: { "content-type" => "application/pdf" }))
+      handler = pdf_visualization_responses(busy_response(retry_after: 45), ingress_busy)
       fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
-      slept = []
 
-      fs_api.stub(:sleep, ->(seconds) { slept << seconds }) do
-        assert_equal "%PDF-1.7 fake", fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true)
+      retry_afters = fs_api.stub(:sleep, ->(*) { flunk "the caller decides how to wait, not the API client" }) do
+        2.times.map { assert_raises(Fs::Api::PdfVisualizationBusy) { fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true) }.retry_after }
       end
 
-      assert_equal [ Fs::Api::PDF_VISUALIZATION_TIMEOUT ] * 3, handler.timeouts
-      assert_equal [ 30, 30 ], slept.map(&:round)
-    end
-    test "pdf_visualization in the background gives up when the FS API stays busy, without waiting after the last answer" do
-      handler = pdf_visualization_responses(*Array.new(Fs::Api::PDF_VISUALIZATION_ATTEMPTS) { busy_response })
-      fs_api = Fs::Api.new(FS_API_URL, api_connection: api_connections(:fs_api_connection2), handler: handler)
-      slept = []
-
-      fs_api.stub(:sleep, ->(seconds) { slept << seconds }) do
-        assert_raises(Fs::Api::PdfVisualizationUnavailable) { fs_api.pdf_visualization("123_456", "<dokument/>", in_background: true) }
-      end
-      assert_equal Fs::Api::PDF_VISUALIZATION_ATTEMPTS, handler.posts
-      assert_equal Fs::Api::PDF_VISUALIZATION_ATTEMPTS - 1, slept.size
+      assert_equal [ 45, 30 ], retry_afters
+      assert_equal [ Fs::Api::PDF_VISUALIZATION_TIMEOUT ] * 2, handler.timeouts
     end
     test "pdf_visualization does not ask again when the FS API rejects the form" do
       handler = pdf_visualization_responses(OpenStruct.new(body: '{"result":"FAIL"}', status: 500, headers: { "content-type" => "application/json" }))
@@ -296,9 +284,9 @@ module Fs
       end
     end
 
-    def busy_response
+    def busy_response(retry_after: 30)
       OpenStruct.new(body: '{"result":"FAIL","message":"Too many PDF visualizations in flight, try again later"}',
-                     status: 503, headers: { "content-type" => "application/json", "retry-after" => "30" })
+                     status: 503, headers: { "content-type" => "application/json", "retry-after" => retry_after.to_s })
     end
   end
 end
