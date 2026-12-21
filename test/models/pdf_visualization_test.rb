@@ -101,6 +101,16 @@ class PdfVisualizationTest < ActiveSupport::TestCase
     assert_nothing_raised { @form.prepare_pdf! }
   end
 
+  test "two clicks at the same time on a PDF that failed prepare it once" do
+    @form.prepare_pdf!.failed!
+    first, second = 2.times.map { MessageObject.find(@form.id).tap(&:pdf_visualization) }
+
+    assert_enqueued_jobs 1, only: GeneratePdfVisualizationJob do
+      first.prepare_pdf!
+      second.prepare_pdf!
+    end
+  end
+
   test "starting to prepare a PDF is shown to everyone who has the message open" do
     with_fs_pdf_supported
 

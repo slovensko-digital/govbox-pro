@@ -12,11 +12,23 @@ module PdfVisualizationOperations
       return pdf_visualization if pdf_visualization&.settled?
 
       visualization = pdf_visualization || build_pdf_visualization
-      visualization.update!(status: :pending, content: nil, content_digest: content_digest)
+      return visualization unless start_preparing(visualization)
+
       GeneratePdfVisualizationJob.perform_later(visualization)
       visualization
     rescue ActiveRecord::RecordNotUnique
       reload_pdf_visualization # someone else has just started preparing it
+    end
+
+    # Of two clicks on a PDF that failed, only the first one starts preparing it again.
+    def start_preparing(visualization)
+      return visualization.update!(status: :pending, content: nil, content_digest: content_digest) if visualization.new_record?
+
+      visualization.with_lock do
+        next false if visualization.settled?
+
+        visualization.update!(status: :pending, content: nil, content_digest: content_digest)
+      end
     end
 
     def content_digest
