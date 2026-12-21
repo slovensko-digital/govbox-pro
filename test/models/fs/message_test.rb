@@ -183,4 +183,45 @@ class Fs::MessageTest < ActiveSupport::TestCase
     assert message.tags.include?(draft.author.author_tag), "Author tag should be assigned to the outbox message"
     assert message.thread.tags.include?(draft.author.author_tag), "Author tag should be assigned to the message thread"
   end
+
+  test "#create_outbox_message_with_thread stores the text visualization if the HTML XSLT fails" do
+    draft = messages(:fs_accountants_draft_vp_danv24)
+    draft.metadata["fs_message_id"] = "987654/2026"
+    draft.save!
+    draft.tenant.enable_feature(:fs_html_visualization, force: true)
+    draft.form.related_documents.create!(document_type: "CLS_F_XSLT_HTML", language: "sk", data: <<~XSLT)
+      <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+        <xsl:template match="/"><xsl:message terminate="yes">broken form</xsl:message></xsl:template>
+      </xsl:stylesheet>
+    XSLT
+
+    raw_message = {
+      "created_at" => Time.current.to_s,
+      "message_container" => {
+        "message_id" => SecureRandom.uuid,
+        "objects" => [
+          {
+            "class" => "FORM",
+            "encoding" => "XML",
+            "id" => SecureRandom.uuid,
+            "signed" => false,
+            "mime_type" => "application/xml",
+            "name" => "form.xml",
+            "content" => draft.form_object.content
+          }
+        ]
+      },
+      "submission_type_name" => "FS Podanie",
+      "subject" => "FS Subject",
+      "message_id" => "987654/2026",
+      "status" => "Odoslané",
+      "submitting_subject" => "Firma s.r.o.",
+      "dic" => "2020202020"
+    }
+
+    message = Fs::Message.create_outbox_message_with_thread!(raw_message, box: draft.box)
+
+    assert_match "Text podania", message.reload.html_visualization
+    assert message.form_object.visualizable
+  end
 end
