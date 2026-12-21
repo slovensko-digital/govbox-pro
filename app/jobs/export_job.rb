@@ -57,7 +57,6 @@ class ExportJob < ApplicationJob
       return ExportJob.set(job_context: :medium).perform_later(export, offset: offset + batch_size, batch_size: batch_size) if offset + batch_size < thread_ids.size
     end
 
-    export.update_columns(skipped_pdf_paths: export.skipped_pdf_paths)
     finalize_export(export)
   end
 
@@ -257,11 +256,13 @@ class ExportJob < ApplicationJob
     FileUtils.mkdir_p(File.dirname(part_path))
 
     used_paths = reserved_paths(export)
-    export.parts.each do |part_offset, part|
-      used_paths.merge(part["file_paths"] || []) if part_offset.to_i < offset
-    end
+    earlier_parts = export.parts.select { |part_offset, _| part_offset.to_i < offset }.values
+    earlier_parts.each { |part| used_paths.merge(part["file_paths"] || []) }
     seed_count = used_paths.size
     object_ids = []
+    export.skipped_pdf_paths = []
+    # An FS API found unavailable in an earlier chunk is not waited on again in this one
+    @fs_api_outages = earlier_parts.map { |part| part["fs_api_outages"].to_i }.max.to_i
 
     ::Zip::OutputStream.open(tmp_path) do |zip|
       each_export_object(export, message_threads: export.message_threads.where(id: batch_ids)) do |object|
@@ -269,13 +270,15 @@ class ExportJob < ApplicationJob
       end
     end
 
-    if object_ids.any?
+    if object_ids.any? || export.skipped_pdf_paths.any?
       FileUtils.mv(tmp_path, part_path)
       export.update_columns(
         parts: export.parts.merge(
           offset.to_s => {
             "object_ids" => object_ids.uniq,
-            "file_paths" => used_paths.to_a.drop(seed_count)
+            "file_paths" => used_paths.to_a.drop(seed_count),
+            "skipped_pdf_paths" => export.skipped_pdf_paths,
+            "fs_api_outages" => @fs_api_outages.to_i
           }
         ),
         updated_at: Time.current
@@ -301,7 +304,8 @@ class ExportJob < ApplicationJob
       end
 
       FileUtils.mv(final_tmp_path, export.storage_path)
-      export.update_columns(finalized_at: Time.current, updated_at: Time.current)
+      skipped_pdf_paths = export.parts.keys.map(&:to_i).sort.flat_map { |offset| export.parts.dig(offset.to_s, "skipped_pdf_paths") || [] }
+      export.update_columns(finalized_at: Time.current, skipped_pdf_paths: skipped_pdf_paths, updated_at: Time.current)
     end
 
     publish_download_events(export)

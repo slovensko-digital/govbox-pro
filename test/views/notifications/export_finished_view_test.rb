@@ -8,7 +8,8 @@ class Notifications::ExportFinishedViewTest < ActionView::TestCase
 
     assert_includes rendered, "a.pdf"
     assert_includes rendered, "b.pdf"
-    assert_includes rendered, edit_message_threads_bulk_export_path(notification.export)
+    assert_select "form[action=?]", message_threads_bulk_export_copy_path(notification.export), 1,
+                  "a started export cannot be edited, trying again starts a copy of it"
     assert_includes rendered, "príliš veľké", "trying again does not help a form too large for a PDF"
   end
 

@@ -120,6 +120,40 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     end
   end
 
+  test "PDFs left out in every chunk are listed in the finished export" do
+    create_export("pdf" => true)
+    stub = stub_pdf_visualization(->(_calls) { nil })
+
+    run_export
+
+    rendered_threads = MessageObject.where(id: stub[:calls]).joins(:message).distinct.pluck("messages.message_thread_id")
+    assert_equal @export.message_thread_ids.sort, rendered_threads.sort, "guard: each chunk leaves out a PDF"
+    assert_equal stub[:calls].size, @export.reload.skipped_pdf_paths.size
+  end
+
+  test "a chunk with nothing but PDFs left out keeps them listed and their names taken" do
+    create_export("pdf" => true, "originals" => false, "message_direction" => "inbox", "templates" => { "default" => "{{ subor.nazov }}" })
+    first_thread = @export.message_thread_ids.min
+    stub_pdf_visualization(->(calls) { MessageObject.find(calls.last).message.message_thread_id == first_thread ? nil : "pdf-bytes" })
+
+    run_export
+
+    assert_equal ["DeliveryReport.pdf"], @export.reload.skipped_pdf_paths
+    assert_equal ["DeliveryReport (1).pdf"], zip_entry_names, "the PDF of the next chunk must not take the name of the one left out"
+  end
+
+  test "an FS API found unavailable in one chunk is not asked again in the next ones" do
+    create_export("pdf" => true)
+    stub = stub_pdf_visualization(->(_calls) { raise Fs::Api::PdfVisualizationUnavailable, "busy" }, fs_supported: true)
+
+    stub_const(ExportJob, :FS_API_OUTAGE_AFTER, 2) do
+      Rollbar.stub(:error, nil) { run_export }
+    end
+
+    assert_equal 2, stub[:calls].size, "the first chunk has 2 forms, the next one must not ask again"
+    assert_equal 3, @export.reload.skipped_pdf_paths.size
+  end
+
   test "a notification failure after finalization does not overwrite the complete zip on retry" do
     create_export("summary" => true)
     ExportJob.new.perform(@export, offset: 0, batch_size: 1)
@@ -315,10 +349,11 @@ class ExportJobChunkingTest < ActiveJob::TestCase
     end
   end
 
-  def stub_pdf_visualization(result_for)
+  def stub_pdf_visualization(result_for, fs_supported: false)
     state = { active: true, calls: [] }
     override = Module.new do
       define_method(:downloadable_as_pdf?) { state[:active] ? true : super() }
+      define_method(:fs_pdf_visualization_supported?) { state[:active] && fs_supported ? true : super() }
       define_method(:prepare_pdf_visualization) do |**options|
         if state[:active]
           state[:calls] << id

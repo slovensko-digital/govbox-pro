@@ -3,10 +3,10 @@
 </p>
 <% skipped_pdf_paths = notification.export.skipped_pdf_paths %>
 <% if skipped_pdf_paths.any? %>
-  <p class="text-sm text-gray-500">
-    Tieto PDF sa nepodarilo pripraviť, v exporte sú len ich originály. Export môžete neskôr <%= link_to "skúsiť znova", edit_message_threads_bulk_export_path(notification.export), class: "underline font-semibold" %>,
+  <div class="text-sm text-gray-500">
+    Tieto PDF sa nepodarilo pripraviť, v exporte sú len ich originály. Export môžete neskôr <%= button_to "skúsiť znova", message_threads_bulk_export_copy_path(notification.export), form_class: "inline", class: "underline font-semibold cursor-pointer" %>,
     no formuláre príliš veľké na PDF (napr. súhrnný výkaz s viac ako tisíc riadkami) budú aj potom len v origináli.
-  </p>
+  </div>
   <ul class="text-sm text-gray-500 list-disc pl-5">
     <% skipped_pdf_paths.first(5).each do |path| %>
       <li class="break-all"><%= path %></li>
