@@ -307,4 +307,38 @@ class Automation::RuleTest < ActiveSupport::TestCase
 
     assert_includes message.thread.reload.title, "Inbox message with attachments"
   end
+
+  test 'AddSignatureRequestedFromAuthorMessageThreadTagAction keeps the tag if the author has already been asked to sign' do
+    message_draft, tag = draft_with_signature_requested_from_author
+
+    assert_no_difference -> { message_draft.thread.message_threads_tags.count } do
+      Automation.run_rules_for(message_draft, "message_created")
+    end
+    assert_includes message_draft.thread.tags.reload, tag
+  end
+
+  test 'AddSignatureRequestedFromAuthorMessageThreadTagAction does not add the tag to a draft that is already signed' do
+    message_draft, tag = draft_with_signature_requested_from_author
+    message_draft.form_object.update!(is_signed: true)
+    message_draft.form_object.mark_signed_by_user(message_draft.author)
+
+    Automation.run_rules_for(message_draft, "message_created")
+
+    assert_not_includes message_draft.thread.tags.reload, tag
+  end
+
+  private
+
+  def draft_with_signature_requested_from_author
+    message_draft = messages(:fs_accountants_draft)
+    message_draft.update!(author: users(:accountants_user2))
+    GroupMembership.find_or_create_by!(user: message_draft.author, group: message_draft.tenant.signer_group)
+    message_draft.form_object.update!(is_signed: false)
+
+    tag = message_draft.author.signature_requested_from_tag
+    tag.assign_to_message_object(message_draft.form_object)
+    tag.assign_to_thread(message_draft.thread)
+
+    [message_draft, tag]
+  end
 end
