@@ -23,7 +23,7 @@ class Export < ApplicationRecord
   validate :delivered_at_range_valid, unless: :new_record?
 
   DEFAULT_TEMPLATE = "{{ schranka.export_nazov }}/vlakno-{{ vlakno.id }}/sprava-{{ sprava.id }}/{{ subor.nazov }}"
-  RETENTION = 30.days
+  RETENTION = 7.days
 
   # An export runs once with the settings it was started with, other settings are a new export.
   # Returns false when the export was already started.

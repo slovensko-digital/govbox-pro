@@ -8,10 +8,10 @@ Defines how long a finished bulk export is available for download and what the u
 
 ### Requirement: Retention of finished exports
 
-The file of a finished export SHALL be available for download until the end of the 30th day after the export was finished and SHALL be deleted afterwards. This SHALL also apply to exports of users who no longer exist. The export record and its notifications SHALL be kept.
+The file of a finished export SHALL be available for download until the end of the 7th day after the export was finished and SHALL be deleted afterwards. This SHALL also apply to exports of users who no longer exist. The export record and its notifications SHALL be kept.
 
 #### Scenario: Last day
-- **WHEN** 30 days have passed since the day the export was finished
+- **WHEN** 7 days have passed since the day the export was finished
 - **THEN** the export can still be downloaded that day
 
 #### Scenario: After the last day

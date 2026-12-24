@@ -7,8 +7,8 @@ class DeleteExpiredExportsJobTest < ActiveJob::TestCase
 
   test "deletes export files after the last day they are available" do
     travel_to Time.zone.local(2026, 3, 31, 4, 30) do
-      expired = export_file("1/govbox-pro-export-#1-2026-02-28.zip", finished_at: Time.zone.local(2026, 2, 28, 23, 59))
-      available = export_file("1/govbox-pro-export-#2-2026-03-01.zip", finished_at: Time.zone.local(2026, 3, 1, 0, 1))
+      expired = export_file("1/govbox-pro-export-#1-2026-03-23.zip", finished_at: Time.zone.local(2026, 3, 23, 23, 59))
+      available = export_file("1/govbox-pro-export-#2-2026-03-24.zip", finished_at: Time.zone.local(2026, 3, 24, 0, 1))
 
       DeleteExpiredExportsJob.perform_now(@directory)
 

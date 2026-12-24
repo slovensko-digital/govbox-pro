@@ -51,7 +51,7 @@ Správy je možné z GovBox PRO hromadne **exportovať**.
 6. **Stiahnite si export**
    Po dokončení spracovania Vás systém upozorní. Link na stiahnutie nájdete vo Vašich Notifikáciách. Odkaz na notifikácie nájdete v pravom hornom rohu po kliknutí na používateľa
 
-   Export si môžete stiahnuť 30 dní od jeho dokončenia, potom sa automaticky zmaže. Notifikácia vtedy namiesto odkazu ponúkne vytvorenie nového exportu s rovnakými nastaveniami.
+   Export si môžete stiahnuť 7 dní od jeho dokončenia, potom sa automaticky zmaže. Notifikácia vtedy namiesto odkazu ponúkne vytvorenie nového exportu s rovnakými nastaveniami.
 
    ![Notifikácie](../../assets/images/export/notifications.png)
 
