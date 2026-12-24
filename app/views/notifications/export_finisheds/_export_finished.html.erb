@@ -1,8 +1,15 @@
-<p class="text-sm text-gray-500">
-  Export správ #<%= notification.export.id %> je pripravený <%= link_to "na stiahnutie", message_threads_bulk_export_path(notification.export), class: "underline font-semibold" %>.
-</p>
+<% available_until = l(notification.export.available_until, format: '%-d. %-m. %Y') %>
+<% if notification.export.expired? %>
+  <div class="text-sm text-gray-500">
+    Export správ #<%= notification.export.id %> bol dostupný do <%= available_until %> a už je zmazaný. Môžete si <%= button_to "vytvoriť nový", message_threads_bulk_export_copy_path(notification.export), form_class: "inline", class: "underline font-semibold cursor-pointer" %>.
+  </div>
+<% else %>
+  <p class="text-sm text-gray-500">
+    Export správ #<%= notification.export.id %> je pripravený <%= link_to "na stiahnutie", message_threads_bulk_export_path(notification.export), class: "underline font-semibold" %> do <%= available_until %>.
+  </p>
+<% end %>
 <% skipped_pdf_paths = notification.export.skipped_pdf_paths %>
-<% if skipped_pdf_paths.any? %>
+<% if skipped_pdf_paths.any? && !notification.export.expired? %>
   <% originals = notification.export.settings_object.originals %>
   <div class="text-sm text-gray-500">
     Tieto PDF sa nepodarilo pripraviť, <%= originals ? "v exporte sú len ich originály" : "a preto v exporte chýbajú" %>. Export môžete neskôr <%= button_to "skúsiť znova", message_threads_bulk_export_copy_path(notification.export), form_class: "inline", class: "underline font-semibold cursor-pointer" %>,
