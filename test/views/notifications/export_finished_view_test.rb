@@ -41,10 +41,41 @@ class Notifications::ExportFinishedViewTest < ActionView::TestCase
     assert_includes rendered, "a ďalšie (2)"
   end
 
+  test "says until when the export can be downloaded" do
+    notification = export_finished(finalized_at: Time.zone.local(2026, 3, 1, 10))
+
+    travel_to Time.zone.local(2026, 3, 31, 23, 59) do
+      render partial: "notifications/export_finisheds/export_finished", locals: { notification: notification }
+    end
+
+    assert_select "a[href=?]", message_threads_bulk_export_path(notification.export), 1
+    assert_includes rendered, "31. 3. 2026"
+  end
+
+  test "offers a new export instead of the download once the export is deleted" do
+    notification = export_finished(skipped_pdf_paths: %w[a.pdf], finalized_at: Time.zone.local(2026, 3, 1, 10))
+
+    travel_to Time.zone.local(2026, 4, 1) do
+      render partial: "notifications/export_finisheds/export_finished", locals: { notification: notification }
+    end
+
+    assert_select "a[href=?]", message_threads_bulk_export_path(notification.export), 0
+    assert_includes rendered, "zmazaný"
+    assert_select "form[action=?]", message_threads_bulk_export_copy_path(notification.export), 1
+  end
+
+  test "goes by the creation of exports made before their finish was recorded" do
+    notification = export_finished(created_at: 31.days.ago, finalized_at: nil)
+
+    render partial: "notifications/export_finisheds/export_finished", locals: { notification: notification }
+
+    assert_includes rendered, "zmazaný"
+  end
+
   private
 
-  def export_finished(skipped_pdf_paths:, settings: {})
-    export = Export.create!(user: users(:accountants_basic), skipped_pdf_paths: skipped_pdf_paths, settings: settings)
+  def export_finished(skipped_pdf_paths: [], settings: {}, **attributes)
+    export = Export.create!(user: users(:accountants_basic), skipped_pdf_paths: skipped_pdf_paths, settings: settings, **attributes)
     Notifications::ExportFinished.new(user: export.user, export: export)
   end
 end

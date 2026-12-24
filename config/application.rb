@@ -108,6 +108,13 @@ module GovboxPro
       set: { job_context: :later }
     }
 
+    config.good_job.cron[:delete_expired_exports] = {
+      cron: "30 4 * * *", # run every day at 4:30 am
+      class: "DeleteExpiredExportsJob",
+      description: "Regular job to delete export files after their retention period",
+      set: { job_context: :later }
+    }
+
     config.good_job.cron[:autoload_fs_boxes] = {
       cron: "00 6 * * *", # run every day at 6:00 am
       class: "Fs::BoxifyAllApiConnectionsJob",

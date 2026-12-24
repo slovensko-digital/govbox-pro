@@ -91,6 +91,7 @@ archiving to govbox-pro-archiver, which validates and extends the signatures.
 | 01:30 | `Upvs::FetchFormRelatedDocumentsJob` | `AUTO_SYNC_UPVS_FORMS=ON` |
 | 02:30 | `Fs::FetchFormsJob` | `AUTO_SYNC_FS_FORMS=ON` |
 | 03:30 | `Archivation::ArchiveAllArchivedMessageThreadsJob` | always |
+| 04:30 | `DeleteExpiredExportsJob` | always |
 | 06:00 | `Fs::BoxifyAllApiConnectionsJob` | always |
 | 07:30 | `Govbox::CheckMessagesMappingJob` | always |
 

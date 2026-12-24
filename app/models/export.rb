@@ -23,6 +23,7 @@ class Export < ApplicationRecord
   validate :delivered_at_range_valid, unless: :new_record?
 
   DEFAULT_TEMPLATE = "{{ schranka.export_nazov }}/vlakno-{{ vlakno.id }}/sprava-{{ sprava.id }}/{{ subor.nazov }}"
+  RETENTION = 30.days
 
   # An export runs once with the settings it was started with, other settings are a new export.
   # Returns false when the export was already started.
@@ -71,6 +72,16 @@ class Export < ApplicationRecord
     old_name = "#{user.tenant.id}/govbox-pro-export-#{created_at.to_date}.zip" # Old naming logic
     new_name = "#{user.tenant.id}/govbox-pro-export-##{id}-#{created_at.to_date}.zip"
     File.exist?(File.join(Rails.root, "storage", "exports", old_name)) ? old_name : new_name
+  end
+
+  # The last day the file can be downloaded, DeleteExpiredExportsJob deletes it afterwards.
+  # Older exports do not have the time they were finished recorded.
+  def available_until
+    (finalized_at || created_at).to_date + RETENTION
+  end
+
+  def expired?
+    available_until.past?
   end
 
   def filtered_messages(message_thread)
