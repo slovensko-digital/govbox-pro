@@ -75,9 +75,10 @@ module Automation
   class AddSignatureRequestedFromAuthorMessageThreadTagAction < Action
     def run!(message, _event)
       thread = message.thread
-      tag = thread.tenant.tags.where(type: "SignatureRequestedFromTag", owner: message.author)
+      tag = thread.tenant.tags.find_by(type: "SignatureRequestedFromTag", owner: message.author)
+      return if tag.nil? || message.form_object&.is_signed?
 
-      thread.tags << tag if tag && thread.tags.exclude?(tag)
+      thread.assign_tag(tag)
     end
 
     def object_based?
