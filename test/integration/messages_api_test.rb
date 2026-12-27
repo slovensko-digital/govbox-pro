@@ -112,7 +112,7 @@ class MessagesApiTest < ActionDispatch::IntegrationTest
   end
 
   test "returns unprocessable_content when the message draft is not submittable" do
-    message = messages(:ssd_main_general_draft_one)
+    message = messages(:ssd_main_delivery_draft)
 
     assert_no_enqueued_jobs(only: Govbox::SubmitMessageDraftJob) do
       post "/api/messages/#{message.id}/submit", params: { token: generate_api_token(sub: @tenant.id, key_pair: @key_pair) }, as: :json
