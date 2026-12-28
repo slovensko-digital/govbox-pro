@@ -1325,7 +1325,7 @@ components:
         - attr
         - value
     AutomationMetadataValueConditionParams:
-      description: Podmienka `Automation::MetadataValueCondition`
+      description: Podmienka `Automation::MetadataValueCondition`, nedá sa použiť pri udalosti `message_object_downloaded`
       type: object
       properties:
         type:
@@ -1346,7 +1346,7 @@ components:
         - attr
         - value
     AutomationMetadataValueNotConditionParams:
-      description: Podmienka `Automation::MetadataValueNotCondition`
+      description: Podmienka `Automation::MetadataValueNotCondition`, nedá sa použiť pri udalosti `message_object_downloaded`
       type: object
       properties:
         type:
@@ -1367,7 +1367,7 @@ components:
         - attr
         - value
     AutomationMessageMetadataValueConditionParams:
-      description: Podmienka `Automation::MessageMetadataValueCondition`
+      description: Podmienka `Automation::MessageMetadataValueCondition`, dá sa použiť len pri udalosti `message_object_downloaded`
       type: object
       properties:
         type:
@@ -1388,7 +1388,7 @@ components:
         - attr
         - value
     AutomationAttachmentContentContainsConditionParams:
-      description: Podmienka `Automation::AttachmentContentContainsCondition`
+      description: Podmienka `Automation::AttachmentContentContainsCondition`, nedá sa použiť pri udalosti `message_object_downloaded`
       type: object
       properties:
         type:
@@ -1410,7 +1410,7 @@ components:
         - attr
         - value
     AutomationAttachmentsPresentConditionParams:
-      description: Podmienka `Automation::AttachmentsPresentCondition`, správa musí mať aspoň jednu prílohu
+      description: Podmienka `Automation::AttachmentsPresentCondition`, správa musí mať aspoň jednu prílohu. Nedá sa použiť pri udalostiach `message_thread_created` a `message_object_downloaded`
       type: object
       properties:
         type:
@@ -1467,7 +1467,7 @@ components:
           type: string
           enum: [ 'Automation::UnassignMessageThreadTagAction' ]
         tag:
-          description: Názov existujúceho štítka
+          description: Názov štítka. Neexistujúci štítok sa vytvorí
           type: string
           example: Faktúry
       required:
@@ -1492,7 +1492,7 @@ components:
         - value
 
     AutomationFireWebhookActionParams:
-      description: Akcia `Automation::FireWebhookAction`, zavolá webhook
+      description: Akcia `Automation::FireWebhookAction`, zavolá webhook. Nedá sa použiť pri udalosti `message_thread_created`
       type: object
       additionalProperties: false
       properties:
