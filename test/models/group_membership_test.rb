@@ -47,4 +47,14 @@ class GroupMembershipTest < ActiveSupport::TestCase
     assert_nil user.signature_requested_from_tag
     assert user.signed_by_tag
   end
+
+  test "a custom group can have multiple members with personal groups" do
+    group = groups(:ssd_custom)
+    members = users(:basic, :basic_two)
+    group.users << members
+
+    assert_equal members.sort, group.users.reload.sort
+    group.users.delete(users(:basic))
+    assert_equal [users(:basic_two)], group.users.reload
+  end
 end

@@ -36,6 +36,11 @@ ssd_signer_user2:
   type: UserGroup
   tenant: ssd
 
+ssd_notification_user:
+  name: Notification user
+  type: UserGroup
+  tenant: ssd
+
 ssd_custom:
   name: Custom group
   type: CustomGroup
@@ -81,6 +86,11 @@ accountants_signers:
 
 accountants_user2_group:
   name: Basic user 3
+  type: UserGroup
+  tenant: accountants
+
+accountants_user3_group:
+  name: Basic user 4
   type: UserGroup
   tenant: accountants
 

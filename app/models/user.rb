@@ -24,8 +24,9 @@ class User < ApplicationRecord
   has_one :draft_tag, foreign_key: :owner_id
   has_one :author_tag, foreign_key: :owner_id
   has_many :group_memberships, dependent: :destroy
-  has_many :groups, through: :group_memberships
-  has_many :user_groups, -> { where(type: "UserGroup") }, through: :group_memberships, source: :group
+  has_many :groups, through: :group_memberships, before_remove: :preserve_user_group
+  has_many :user_groups, -> { where(type: "UserGroup").includes(:group_memberships) },
+           through: :group_memberships, source: :group, before_remove: :preserve_user_group
   has_many :own_tags, class_name: 'Tag', inverse_of: :owner, foreign_key: :owner_id, dependent: :nullify
   has_many :message_drafts, foreign_key: :author_id, dependent: :destroy
   has_many :messages, foreign_key: :author_id, dependent: :nullify
@@ -44,7 +45,7 @@ class User < ApplicationRecord
   validates_uniqueness_of :name, :email, scope: :tenant_id, case_sensitive: false, allow_nil: true
   validates_uniqueness_of :saml_identifier, case_sensitive: false, allow_nil: true
 
-  before_destroy :delete_user_group, prepend: true
+  around_destroy :destroy_user_group, prepend: true
   after_create :handle_default_settings
   after_update :broadcast_badge_update
 
@@ -59,7 +60,7 @@ class User < ApplicationRecord
   end
 
   def user_group
-    user_groups.take
+    user_groups.sole.tap { |group| group.group_memberships.sole }
   end
 
   def accessible_tags
@@ -115,12 +116,18 @@ class User < ApplicationRecord
 
   private
 
-  def delete_user_group
-    user_group.destroy
+  def preserve_user_group(group)
+    raise ActiveRecord::DeleteRestrictionError, :user_group if group.is_a?(UserGroup)
+  end
+
+  def destroy_user_group
+    group = user_group
+    yield
+    group.reload.destroy! if destroyed?
   end
 
   def handle_default_settings
-    user_group = groups.create!(name: name, type: "UserGroup", tenant_id: tenant_id)
+    user_group = tenant.user_groups.create!(name: name, users: [self])
     group_memberships.create!(group: tenant.all_group)
 
     draft_tag = tenant.tags.create(

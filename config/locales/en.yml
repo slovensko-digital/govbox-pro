@@ -40,6 +40,18 @@ en:
         invalid_form: "Form XSD validation failed"
         invalid: "%{attribute} is not valid"
       models:
+        user_group:
+          attributes:
+            users:
+              wrong_length: "must consist of exactly one member"
+        group_membership:
+          attributes:
+            base:
+              personal_membership_required: "Personal group membership cannot be changed or removed"
+            group_id:
+              taken: "already has a member"
+            user_id:
+              taken: "already has a personal group"
         export:
           attributes:
             base:
