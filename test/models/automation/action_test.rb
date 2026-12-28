@@ -34,4 +34,11 @@ class Automation::ActionTest < ActiveSupport::TestCase
     assert_not action.valid?
     assert action.errors.added?(:action_object, :blank)
   end
+
+  test "title action requires a value" do
+    action = @rule.actions.build(type: "Automation::ChangeMessageThreadTitleAction")
+
+    assert_not action.valid?
+    assert action.errors.added?(:value, :blank)
+  end
 end

@@ -8,18 +8,13 @@ class Api::AutomationRulesController < Api::TenantController
   def show; end
 
   def create
-    Automation::Rule.transaction do
-      @rule = @tenant.automation_rules.new(rule_attributes)
+    @rule = @tenant.automation_rules.new(rule_params)
 
-      if @rule.save
-        render :show, status: :created
-      else
-        render_unprocessable_content(@rule.errors.full_messages.join(', '))
-        raise ActiveRecord::Rollback
-      end
+    if @rule.save
+      render :show, status: :created
+    else
+      render_unprocessable_content(@rule.errors.full_messages.join(', '))
     end
-  rescue ActiveRecord::SubclassNotFound => e
-    render_unprocessable_content(e.message)
   end
 
   def destroy
@@ -33,28 +28,32 @@ class Api::AutomationRulesController < Api::TenantController
     @rule = @tenant.automation_rules.find(params.expect(:id))
   end
 
-  def rule_attributes
+  def rule_params
     permitted = params.expect(automation_rule: [:name, :trigger_event, { conditions: [%i[type attr value]], actions: [%i[type value tag webhook_id]] }])
 
-    {
-      name: permitted[:name],
-      trigger_event: permitted[:trigger_event],
+    permitted.slice(:name, :trigger_event).merge(
       conditions_attributes: permitted.fetch(:conditions, []),
-      actions_attributes: permitted.fetch(:actions, []).map { |action| action_attributes(action) }
-    }
+      actions_attributes: action_attributes(permitted.fetch(:actions, []))
+    )
   end
 
-  def action_attributes(action)
-    tag_name = action.delete(:tag)
-    webhook_id = action.delete(:webhook_id)
-    raise ArgumentError, "Action cannot have both tag and webhook_id" if tag_name.present? && webhook_id.present?
+  def action_attributes(actions)
+    tags = tags_by_name(actions.pluck(:tag))
 
-    if tag_name.present?
-      action.merge(action_object: @tenant.simple_tags.find_or_create_by(name: tag_name))
-    elsif webhook_id.present?
-      action.merge(action_object: @tenant.automation_webhooks.find_by(id: webhook_id))
+    actions.map do |action|
+      action.except(:tag, :webhook_id).merge(action_object: action_object(action, tags))
+    end
+  end
+
+  def tags_by_name(names)
+    names.compact_blank.uniq.index_with { |name| @tenant.simple_tags.find_or_initialize_by(name: name) }
+  end
+
+  def action_object(action, tags)
+    if action[:webhook_id].present?
+      @tenant.automation_webhooks.find_by(id: action[:webhook_id])
     else
-      action
+      tags[action[:tag]]
     end
   end
 end
