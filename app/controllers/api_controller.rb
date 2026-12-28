@@ -16,6 +16,7 @@ class ApiController < ActionController::API
   rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
   rescue_from ActionController::ParameterMissing, with: :render_bad_request
   rescue_from ArgumentError, with: :render_unprocessable_content
+  rescue_from ActiveRecord::SubclassNotFound, with: :render_unprocessable_content
 
   private
 
