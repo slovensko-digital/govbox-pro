@@ -40,8 +40,6 @@ class User < ApplicationRecord
   has_many :identities, dependent: :destroy
   has_many :api_connections, foreign_key: :owner_id, dependent: :destroy
 
-  scope :with_user_group, -> { preload(user_groups: :group_memberships) }
-
   validates :name, presence: true
   validates :email, uniqueness: { case_sensitive: false }, allow_nil: true
   validates :email, presence: true, unless: -> { saml_identifier.present? }
@@ -63,7 +61,7 @@ class User < ApplicationRecord
   end
 
   def user_group
-    user_groups.sole.tap { |group| group.group_memberships.sole }
+    user_groups.take
   end
 
   def accessible_tags

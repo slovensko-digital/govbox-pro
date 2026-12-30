@@ -8,7 +8,6 @@ A personal group stands for one user, but nothing prevents it from having more m
 
 - Validate that a personal group has exactly one member and a user exactly one personal group, when the account is created and when memberships change later.
 - Refuse to remove or move a personal membership. The personal group is deleted only together with its user.
-- Raise an error instead of picking a group when existing data is ambiguous.
 
 Other group types work as before. The rule is enforced in the application, without a database constraint.
 

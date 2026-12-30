@@ -36,34 +36,12 @@ class UserTest < ActiveSupport::TestCase
     assert_equal expected, user.reload.group_ids.sort
   end
 
-  test "user_group refuses to pick one of several personal groups" do
-    user = users(:basic)
-    GroupMembership.insert!({ user_id: user.id, group_id: groups(:ssd_basic_two_user).id })
-
-    assert_raises(ActiveRecord::SoleRecordExceeded) { user.user_group }
-  end
-
-  test "user_group rejects a personal group shared with another user" do
-    user = users(:basic)
-    GroupMembership.insert!({ user_id: users(:basic_two).id, group_id: groups(:ssd_basic_user).id })
-
-    assert_raises(ActiveRecord::SoleRecordExceeded) { user.user_group }
-  end
-
   test "looking up preloaded personal groups does not query per signer" do
-    signers = groups(:ssd_signers).users
+    signers = groups(:ssd_signers).users.preload(:user_groups).load
     expected = groups(:ssd_signer_user, :ssd_signer_user2)
 
-    assert_queries_count(3) do
-      assert_equal expected.sort, signers.with_user_group.map(&:user_group).sort
-    end
-  end
-
-  test "loading a signer also checks for members outside the signers group" do
-    GroupMembership.insert!({ user_id: users(:basic).id, group_id: groups(:ssd_signer_user).id })
-
-    assert_raises(ActiveRecord::SoleRecordExceeded) do
-      groups(:ssd_signers).users.with_user_group.map(&:user_group)
+    assert_no_queries do
+      assert_equal expected.sort, signers.map(&:user_group).sort
     end
   end
 

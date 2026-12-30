@@ -52,11 +52,15 @@ module MessageDrafts
       assigned_tags = MessageObjectsTag.where(message_object: @message_objects)
       requests = tenant.signature_requested_from_tags.where(id: assigned_tags.select(:tag_id))
 
-      requested = requests.eager_load(owner: { user_groups: :group_memberships })
-                          .where(users: { tenant_id: [tenant.id, nil] })
-                          .map { |request| request.owner ? request.owner.user_group : tenant.signer_group }
+      personal_recipients = tenant.users.where(id: requests.select(:owner_id))
+      personal_groups = tenant.user_groups.joins(:users).merge(personal_recipients)
+      group_requests = requests.where(owner_id: nil)
+      signer_group = SignerGroup.where(tenant_id: group_requests.select(:tenant_id)).limit(1)
 
-      tenant.groups.where(id: @message_draft.signer_groups + requested).order(:name)
+      requested = tenant.groups.where(id: personal_groups.select(:id)).or(tenant.groups.where(id: signer_group))
+      eligible = tenant.groups.where(id: @message_draft.signer_groups.map(&:id))
+
+      eligible.or(requested).order(:name)
     end
 
     def set_message_objects

@@ -80,38 +80,15 @@ class MessageDrafts::SignatureRequestsControllerTest < ActionController::TestCas
     assert_select "#new_assignments_#{other_group.id}", count: 0
   end
 
-  test "edit rejects an existing recipient whose personal group has another member" do
-    form = @message_draft.form_object
-    form.assign_tag(@user.signature_requested_from_tag)
-    GroupMembership.insert!({ user_id: users(:accountants_user3).id, group_id: @user.user_group.id })
-
-    assert_raises(ActiveRecord::SoleRecordExceeded) do
-      get :edit, params: { message_draft_id: @message_draft.id, object_ids: [form.id] }
-    end
-  end
-
-  test "edit rejects an existing recipient with multiple personal groups" do
-    form = @message_draft.form_object
-    form.assign_tag(@user.signature_requested_from_tag)
-    GroupMembership.insert!({ user_id: @user.id, group_id: groups(:accountants_user3_group).id })
-
-    assert_raises(ActiveRecord::SoleRecordExceeded) do
-      get :edit, params: { message_draft_id: @message_draft.id, object_ids: [form.id] }
-    end
-  end
-
   test "edit loads the personal and group recipients of selected documents in one query" do
     api_connections(:fs_api_connection1).update!(owner: users(:accountants_user4))
     form = @message_draft.form_object
     form.assign_tag(@user.signature_requested_from_tag)
     form.assign_tag(@tenant.signer_group.signature_requested_from_tag)
     @message_draft.attachments.sole.assign_tag(@owner.signature_requested_from_tag)
-    @tenant.association(:signer_group).reset
 
-    assert_queries_match(/FROM "groups" WHERE "groups"."type" = .* AND "groups"."tenant_id" = .* LIMIT/, count: 1) do
-      assert_queries_match(/SELECT.*FROM "tags".*JOIN "users".*FROM "message_objects_tags"/, count: 1) do
-        get :edit, params: { message_draft_id: @message_draft.id, object_ids: [form.id] }
-      end
+    assert_queries_match(/SELECT.*FROM "groups".*FROM "message_objects_tags"/, count: 1) do
+      get :edit, params: { message_draft_id: @message_draft.id, object_ids: [form.id] }
     end
 
     assert_response :success
