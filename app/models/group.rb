@@ -15,8 +15,6 @@
 class Group < ApplicationRecord
   include AuditableEvents
 
-  attr_readonly :type
-
   belongs_to :tenant
   has_many :group_memberships, dependent: :destroy
   has_many :users, through: :group_memberships

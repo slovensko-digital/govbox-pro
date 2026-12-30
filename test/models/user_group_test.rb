@@ -41,16 +41,6 @@ class UserGroupTest < ActiveSupport::TestCase
     assert group.group_memberships.any? { |membership| membership.errors.of_kind?(:user_id, :taken) }
   end
 
-  test "the stored group type is read-only" do
-    assert_raises(ActiveRecord::ReadonlyAttributeError) { groups(:ssd_basic_user).update!(type: "CustomGroup") }
-    assert_raises(ActiveRecord::ReadonlyAttributeError) { groups(:ssd_signers).update!(type: "UserGroup") }
-  end
-
-  test "changing the Ruby class cannot convert a group to or from a personal group" do
-    assert_raises(ActiveRecord::ReadonlyAttributeError) { groups(:ssd_basic_user).becomes!(CustomGroup) }
-    assert_raises(ActiveRecord::ReadonlyAttributeError) { groups(:ssd_signers).becomes!(UserGroup) }
-  end
-
   test "building a personal group through the base association requires a member" do
     group = tenants(:ssd).groups.build(name: "Empty group", type: "UserGroup")
 
