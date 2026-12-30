@@ -44,7 +44,7 @@ class User < ApplicationRecord
   validates_uniqueness_of :name, :email, scope: :tenant_id, case_sensitive: false, allow_nil: true
   validates_uniqueness_of :saml_identifier, case_sensitive: false, allow_nil: true
 
-  around_destroy :destroy_user_group, prepend: true
+  before_destroy :delete_user_group, prepend: true
   after_create :handle_default_settings
   after_update :broadcast_badge_update
 
@@ -115,10 +115,8 @@ class User < ApplicationRecord
 
   private
 
-  def destroy_user_group
-    group = user_group
-    yield
-    group.reload.destroy! if destroyed?
+  def delete_user_group
+    user_group.destroy
   end
 
   def handle_default_settings
