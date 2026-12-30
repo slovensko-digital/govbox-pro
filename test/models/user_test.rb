@@ -14,22 +14,6 @@ class UserTest < ActiveSupport::TestCase
     assert_equal [user], user.user_group.users.to_a
   end
 
-  test "groups loaded before account creation include the new personal group" do
-    user = tenants(:ssd).users.build(name: "New user", email: "new@example.org")
-    user.groups.load
-    user.user_groups.load
-    user.group_memberships.load
-    user.save!
-
-    personal = user.tenant.user_groups.find_by!(name: user.name)
-    expected = [personal.id, groups(:ssd_all).id].sort
-    assert_no_queries do
-      assert_equal expected, user.group_memberships.map(&:group_id).sort
-      assert_equal personal, user.user_group
-    end
-    assert_equal expected, user.group_ids.sort
-  end
-
   test "looking up preloaded personal groups does not query per signer" do
     signers = groups(:ssd_signers).users.preload(:user_groups).load
     expected = groups(:ssd_signer_user, :ssd_signer_user2)

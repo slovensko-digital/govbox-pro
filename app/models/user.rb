@@ -122,7 +122,6 @@ class User < ApplicationRecord
   def handle_default_settings
     user_group = user_groups.create!(name: name, tenant: tenant)
     group_memberships.create!(group: tenant.all_group)
-    groups.reset
 
     draft_tag = tenant.tags.create(
       owner: self,
