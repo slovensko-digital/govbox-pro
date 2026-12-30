@@ -30,6 +30,10 @@ Every user SHALL have exactly one personal group and every personal group SHALL 
 
 A membership in a personal group SHALL NOT be added or removed through administration.
 
+#### Scenario: Admin adds a member to a personal group
+- **WHEN** an admin tries to add another user to a personal group
+- **THEN** the request is denied
+
 #### Scenario: Admin removes a personal membership
 - **WHEN** an admin tries to remove a user from their personal group
 - **THEN** the request is denied
