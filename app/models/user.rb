@@ -24,9 +24,10 @@ class User < ApplicationRecord
   has_one :draft_tag, foreign_key: :owner_id
   has_one :author_tag, foreign_key: :owner_id
   has_many :group_memberships, dependent: :destroy
-  has_many :groups, through: :group_memberships, before_remove: :preserve_user_group
-  has_many :user_groups, -> { where(type: "UserGroup").includes(:group_memberships) },
-           through: :group_memberships, source: :group, before_remove: :preserve_user_group
+  with_options through: :group_memberships, dependent: :destroy do
+    has_many :groups
+    has_many :user_groups, class_name: "UserGroup", source: :group
+  end
   has_many :own_tags, class_name: 'Tag', inverse_of: :owner, foreign_key: :owner_id, dependent: :nullify
   has_many :message_drafts, foreign_key: :author_id, dependent: :destroy
   has_many :messages, foreign_key: :author_id, dependent: :nullify
@@ -38,6 +39,8 @@ class User < ApplicationRecord
   has_many :exports, dependent: :destroy
   has_many :identities, dependent: :destroy
   has_many :api_connections, foreign_key: :owner_id, dependent: :destroy
+
+  scope :with_user_group, -> { preload(user_groups: :group_memberships) }
 
   validates :name, presence: true
   validates :email, uniqueness: { case_sensitive: false }, allow_nil: true
@@ -116,10 +119,6 @@ class User < ApplicationRecord
 
   private
 
-  def preserve_user_group(group)
-    raise ActiveRecord::DeleteRestrictionError, :user_group if group.is_a?(UserGroup)
-  end
-
   def destroy_user_group
     group = user_group
     yield
@@ -127,8 +126,9 @@ class User < ApplicationRecord
   end
 
   def handle_default_settings
-    user_group = tenant.user_groups.create!(name: name, users: [self])
+    user_group = user_groups.create!(name: name, tenant: tenant)
     group_memberships.create!(group: tenant.all_group)
+    groups.reset
 
     draft_tag = tenant.tags.create(
       owner: self,

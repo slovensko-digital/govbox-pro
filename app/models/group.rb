@@ -15,6 +15,8 @@
 class Group < ApplicationRecord
   include AuditableEvents
 
+  attr_readonly :type
+
   belongs_to :tenant
   has_many :group_memberships, dependent: :destroy
   has_many :users, through: :group_memberships
@@ -30,10 +32,13 @@ class Group < ApplicationRecord
   validates_presence_of :name
   validates_uniqueness_of :name, scope: :tenant_id
   validates :can_manage_access_tags, inclusion: { in: [true, false] }
-  validate :preserve_personal_group_type, if: :will_save_change_to_type?
 
   def editable?
     type.in? EDITABLE_GROUP_TYPES
+  end
+
+  def memberships_changeable?
+    true
   end
 
   def manage_access_tags_changeable?
@@ -50,13 +55,5 @@ class Group < ApplicationRecord
 
   def renamable?
     !system?
-  end
-
-  private
-
-  def preserve_personal_group_type
-    return if new_record? && is_a?(UserGroup)
-
-    errors.add(:type, :invalid) if type_change_to_be_saved.include?(UserGroup.sti_name)
   end
 end

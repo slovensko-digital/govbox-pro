@@ -235,7 +235,7 @@ class Fs::MessageDraft < MessageDraft
     return super if shared_api_connection?
 
     owner_ids = box.api_connections.active.select(:owner_id)
-    tenant.signer_group.users.where(id: owner_ids).preload(:user_groups).filter_map(&:user_group)
+    tenant.signer_group.users.where(id: owner_ids).with_user_group.filter_map(&:user_group)
   end
 
   def signature_target_group

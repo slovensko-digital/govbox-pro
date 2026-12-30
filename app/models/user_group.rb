@@ -13,10 +13,13 @@
 #  tenant_id              :bigint           not null
 #
 class UserGroup < Group
-  has_many :users, through: :group_memberships,
-                   before_remove: ->(*) { raise ActiveRecord::DeleteRestrictionError, :users }
+  has_many :users, through: :group_memberships, dependent: :destroy
 
-  validates :users, length: { is: 1 }, on: :create
+  validates :group_memberships, length: { is: 1 }, on: :create
+
+  def memberships_changeable?
+    false
+  end
 
   def signed_by_tag
     tenant.signed_by_tags.find_tag_containing_group(self)

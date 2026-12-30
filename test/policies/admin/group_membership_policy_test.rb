@@ -30,9 +30,19 @@ class Admin::GroupMembershipPolicyTest < ActiveSupport::TestCase
     assert_not Admin::GroupMembershipPolicy.new(@admin, membership).destroy?
   end
 
-  test "destroy? returns true for admin removing a member from a non-personal group" do
+  test "an admin can remove another admin but cannot remove themselves" do
+    own = group_memberships(:ssd_admin_admin)
+    another = own.group.group_memberships.create!(user: users(:basic))
+
+    assert_not Admin::GroupMembershipPolicy.new(@admin, own).destroy?
+    assert Admin::GroupMembershipPolicy.new(@admin, another).destroy?
+  end
+
+  test "the all-users group allows membership changes even though its settings are not editable" do
     membership = group_memberships(:ssd_basic_all)
 
+    assert_not membership.group.editable?
+    assert membership.group.memberships_changeable?
     assert Admin::GroupMembershipPolicy.new(@admin, membership).destroy?
   end
 end

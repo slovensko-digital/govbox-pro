@@ -10,7 +10,30 @@ class UserTest < ActiveSupport::TestCase
   test "creating a user creates exactly one personal group with the user as its only member" do
     user = User.create!(tenant: tenants(:ssd), name: "Fresh user", email: "fresh_user@slovensko.digital")
 
-    assert_equal [user], user.reload.user_group.users.to_a
+    assert_instance_of UserGroup, user.reload.user_group
+    assert_equal [user], user.user_group.users.to_a
+  end
+
+  test "groups loaded before account creation cannot bypass the membership guard" do
+    user = tenants(:ssd).users.build(name: "New user", email: "new@example.org")
+    user.groups.load
+    user.user_groups.load
+    user.group_memberships.load
+    user.save!
+
+    personal = user.tenant.user_groups.find_by!(name: user.name)
+    expected = [personal.id, groups(:ssd_all).id].sort
+    assert_no_queries do
+      assert_equal expected, user.group_memberships.map(&:group_id).sort
+      assert_equal personal, user.user_group
+    end
+    assert_equal expected, user.group_ids.sort
+
+    assert_raises(ActiveRecord::ReadOnlyRecord) do
+      user.update!(group_ids: [groups(:ssd_custom).id])
+    end
+
+    assert_equal expected, user.reload.group_ids.sort
   end
 
   test "user_group refuses to pick one of several personal groups" do
@@ -28,11 +51,19 @@ class UserTest < ActiveSupport::TestCase
   end
 
   test "looking up preloaded personal groups does not query per signer" do
-    signers = groups(:ssd_signers).users.preload(:user_groups).load
+    signers = groups(:ssd_signers).users
     expected = groups(:ssd_signer_user, :ssd_signer_user2)
 
-    assert_no_queries do
-      assert_equal expected.sort, signers.map(&:user_group).sort
+    assert_queries_count(3) do
+      assert_equal expected.sort, signers.with_user_group.map(&:user_group).sort
+    end
+  end
+
+  test "loading a signer also checks for members outside the signers group" do
+    GroupMembership.insert!({ user_id: users(:basic).id, group_id: groups(:ssd_signer_user).id })
+
+    assert_raises(ActiveRecord::SoleRecordExceeded) do
+      groups(:ssd_signers).users.with_user_group.map(&:user_group)
     end
   end
 
@@ -40,7 +71,7 @@ class UserTest < ActiveSupport::TestCase
     user = users(:admin)
     original_ids = user.group_ids
 
-    assert_raises(ActiveRecord::DeleteRestrictionError) do
+    assert_raises(ActiveRecord::ReadOnlyRecord) do
       user.update!(group_ids: [groups(:ssd_custom).id])
     end
 

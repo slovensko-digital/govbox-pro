@@ -16,7 +16,7 @@ class Admin::GroupMembershipPolicy < ApplicationPolicy
 
   def create?
     return false unless @user.admin?
-    return false if @group_membership.personal?
+    return false unless @group_membership.group.memberships_changeable?
     return false unless @group_membership.group.tenant == Current.tenant
     return false unless @group_membership.user.tenant == Current.tenant
 
@@ -25,7 +25,7 @@ class Admin::GroupMembershipPolicy < ApplicationPolicy
 
   def destroy?
     return false unless @user.admin?
-    return false if @group_membership.personal?
+    return false unless @group_membership.group.memberships_changeable?
     return true unless @group_membership.user == @user && @group_membership.group.type == 'AdminGroup'
 
     false

@@ -42,12 +42,10 @@ en:
       models:
         user_group:
           attributes:
-            users:
+            group_memberships:
               wrong_length: "must consist of exactly one member"
         group_membership:
           attributes:
-            base:
-              personal_membership_required: "Personal group membership cannot be changed or removed"
             group_id:
               taken: "already has a member"
             user_id:

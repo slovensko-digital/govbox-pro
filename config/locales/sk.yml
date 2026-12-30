@@ -61,12 +61,10 @@ sk:
               public_key_invalid_format: "Neplatný RSA kľúč. Uistite sa, že vstup obsahuje PEM formát verejného kľúča."
         user_group:
           attributes:
-            users:
+            group_memberships:
               wrong_length: Osobná skupina musí mať práve jedného člena
         group_membership:
           attributes:
-            base:
-              personal_membership_required: Členstvo v osobnej skupine nemožno meniť ani odstrániť
             group_id:
               taken: Osobná skupina už má používateľa
             user_id:

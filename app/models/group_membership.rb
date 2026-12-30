@@ -12,26 +12,21 @@ class GroupMembership < ApplicationRecord
   include AuditableEvents
   include TagCreation
 
-  belongs_to :group
+  belongs_to :group, inverse_of: :group_memberships
   belongs_to :user
 
-  scope :personal, -> { where(group: UserGroup.all) }
-
-  with_options if: :personal? do
+  with_options if: -> { group && !group.memberships_changeable? } do
     validates :group_id, uniqueness: true
-    validates :user_id, presence: true, uniqueness: { conditions: -> { personal } }
-  end
-  validate :preserve_personal_membership, on: :update, if: :personal_in_database?
-
-  after_create :create_signing_tags!, if: ->(membership) { membership.group.is_a?(SignerGroup) }
-
-  with_options unless: :destroyed_with_user? do
-    before_destroy :prevent_personal_membership_removal, if: :personal_in_database?
-    after_destroy :destroy_all_signature_requests!, if: ->(membership) { membership.group.is_a?(SignerGroup) }
+    validates :user_id, presence: true, uniqueness: {
+      conditions: ->(membership) { where(group: membership.group.class.all) }
+    }
   end
 
-  def personal?
-    group.is_a?(UserGroup)
+  after_create :create_signing_tags!, if: -> { group.is_a?(SignerGroup) }
+  after_destroy :destroy_all_signature_requests!, if: :previously_persisted?, unless: :destroyed_with_user?
+
+  def readonly?
+    super || (persisted? && !destroyed_with_user? && !original_group.memberships_changeable?)
   end
 
   def create_signing_tags!
@@ -58,8 +53,12 @@ class GroupMembership < ApplicationRecord
   end
 
   def destroy_all_signature_requests!
-    tag = group.tenant.signature_requested_from_tags.find_tag_containing_group(user.user_group)
-    tag.destroy if tag
+    signers = original_group
+    return unless signers.is_a?(SignerGroup)
+
+    tenant = signers.tenant
+    owner = tenant.users.find(user_id_in_database)
+    tenant.signature_requested_from_tags.where(owner: owner).find_tag_containing_group(owner.user_group)&.destroy
   end
 
   private
@@ -68,18 +67,7 @@ class GroupMembership < ApplicationRecord
     destroyed_by_association&.active_record == User
   end
 
-  def personal_in_database?
-    UserGroup.exists?(group_id_in_database)
-  end
-
-  def preserve_personal_membership
-    return unless will_save_change_to_group_id? || will_save_change_to_user_id?
-
-    errors.add(:base, :personal_membership_required)
-  end
-
-  def prevent_personal_membership_removal
-    errors.add(:base, :personal_membership_required)
-    throw :abort
+  def original_group
+    will_save_change_to_group_id? ? Group.find(group_id_in_database) : group
   end
 end
