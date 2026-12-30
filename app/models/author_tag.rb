@@ -16,7 +16,16 @@
 #  tenant_id        :bigint           not null
 #
 class AuthorTag < Tag
+  before_destroy :delete_from_messages_and_threads, prepend: true
+
   def destroyable?
     false
+  end
+
+  private
+
+  def delete_from_messages_and_threads
+    messages_tags.delete_all
+    message_threads_tags.delete_all
   end
 end
