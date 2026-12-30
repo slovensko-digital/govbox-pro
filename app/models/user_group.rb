@@ -15,7 +15,7 @@
 class UserGroup < Group
   validates :group_memberships, length: { is: 1 }, on: :create
 
-  def memberships_changeable?
+  def memberships_editable?
     false
   end
 

@@ -35,7 +35,7 @@ class Group < ApplicationRecord
     type.in? EDITABLE_GROUP_TYPES
   end
 
-  def memberships_changeable?
+  def memberships_editable?
     true
   end
 

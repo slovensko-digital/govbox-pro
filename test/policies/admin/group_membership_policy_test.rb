@@ -42,7 +42,7 @@ class Admin::GroupMembershipPolicyTest < ActiveSupport::TestCase
     membership = group_memberships(:ssd_basic_all)
 
     assert_not membership.group.editable?
-    assert membership.group.memberships_changeable?
+    assert membership.group.memberships_editable?
     assert Admin::GroupMembershipPolicy.new(@admin, membership).destroy?
   end
 end

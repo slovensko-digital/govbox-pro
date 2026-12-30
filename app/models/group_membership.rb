@@ -15,7 +15,7 @@ class GroupMembership < ApplicationRecord
   belongs_to :group, inverse_of: :group_memberships
   belongs_to :user
 
-  with_options if: -> { group && !group.memberships_changeable? } do
+  with_options if: -> { group && !group.memberships_editable? } do
     validates :group_id, uniqueness: true
     validates :user_id, presence: true, uniqueness: {
       conditions: ->(membership) { where(group: membership.group.class.all) }

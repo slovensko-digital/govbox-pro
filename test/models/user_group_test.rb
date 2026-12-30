@@ -6,7 +6,7 @@ class UserGroupTest < ActiveSupport::TestCase
   test "a personal group's permissions can change while its membership stays fixed" do
     group = groups(:ssd_basic_user)
 
-    assert_not group.memberships_changeable?
+    assert_not group.memberships_editable?
     assert group.update(can_manage_access_tags: true)
     assert users(:basic).can_manage_access_tags?
   end
