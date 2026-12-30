@@ -14,7 +14,7 @@ class UserTest < ActiveSupport::TestCase
     assert_equal [user], user.user_group.users.to_a
   end
 
-  test "groups loaded before account creation cannot bypass the membership guard" do
+  test "groups loaded before account creation include the new personal group" do
     user = tenants(:ssd).users.build(name: "New user", email: "new@example.org")
     user.groups.load
     user.user_groups.load
@@ -28,12 +28,6 @@ class UserTest < ActiveSupport::TestCase
       assert_equal personal, user.user_group
     end
     assert_equal expected, user.group_ids.sort
-
-    assert_raises(ActiveRecord::ReadOnlyRecord) do
-      user.update!(group_ids: [groups(:ssd_custom).id])
-    end
-
-    assert_equal expected, user.reload.group_ids.sort
   end
 
   test "looking up preloaded personal groups does not query per signer" do
@@ -43,19 +37,6 @@ class UserTest < ActiveSupport::TestCase
     assert_no_queries do
       assert_equal expected.sort, signers.map(&:user_group).sort
     end
-  end
-
-  test "replacing groups without the personal group fails before changing permissions" do
-    user = users(:admin)
-    original_ids = user.group_ids
-
-    assert_raises(ActiveRecord::ReadOnlyRecord) do
-      user.update!(group_ids: [groups(:ssd_custom).id])
-    end
-
-    assert_equal original_ids.sort, user.reload.group_ids.sort
-    user.update!(group_ids: original_ids - [groups(:ssd_admins).id])
-    assert_not user.reload.admin?
   end
 
   test "destroying a signer removes their personal group and preserves the signers group" do

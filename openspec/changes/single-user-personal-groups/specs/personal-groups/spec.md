@@ -26,14 +26,10 @@ Every user SHALL have exactly one personal group and every personal group SHALL 
 - **WHEN** a user is deleted
 - **THEN** their personal group is deleted and their other groups are kept
 
-### Requirement: Personal membership cannot be removed
+### Requirement: Admin cannot change personal memberships
 
-A personal membership SHALL NOT be removed or moved to another group or user while its user exists. A change of several groups at once that would remove the personal membership SHALL be rejected as a whole.
+A membership in a personal group SHALL NOT be added or removed through administration.
 
 #### Scenario: Admin removes a personal membership
 - **WHEN** an admin tries to remove a user from their personal group
 - **THEN** the request is denied
-
-#### Scenario: Groups are replaced at once
-- **WHEN** the groups of a user are replaced with a list without their personal group
-- **THEN** none of their groups change

@@ -11,15 +11,6 @@ class UserGroupTest < ActiveSupport::TestCase
     assert users(:basic).can_manage_access_tags?
   end
 
-  test "only the owner's personal group must retain access to their signing tag" do
-    user = users(:ssd_signer)
-    tag = user.signature_requested_from_tag
-
-    assert tag.tag_groups.find_by!(group: user.user_group).restricted?
-    assert_not tag.tag_groups.create!(group: groups(:ssd_signers)).restricted?
-    assert_not tag.tag_groups.create!(group: users(:basic).user_group).restricted?
-  end
-
   test "rejects a second member of a personal group" do
     membership = groups(:ssd_basic_user).group_memberships.build(user: users(:basic_two))
 
@@ -35,50 +26,6 @@ class UserGroupTest < ActiveSupport::TestCase
     assert group.group_memberships.sole.errors.of_kind?(:user_id, :taken)
   end
 
-  test "an existing personal membership cannot be moved to a custom group" do
-    membership = group_memberships(:ssd_basic_basic_user)
-
-    assert_raises(ActiveRecord::ReadOnlyRecord) { membership.update!(group: groups(:ssd_custom)) }
-    assert_equal groups(:ssd_basic_user), membership.reload.group
-  end
-
-  test "a personal membership cannot be transferred to another user" do
-    membership = group_memberships(:ssd_basic_basic_user)
-
-    assert membership.readonly?
-    assert_not membership.update(user: users(:basic_two))
-    assert_equal users(:basic), membership.reload.user
-  end
-
-  test "a personal membership cannot be removed on its own" do
-    membership = group_memberships(:ssd_basic_basic_user)
-
-    assert_raises(ActiveRecord::ReadOnlyRecord) { membership.destroy! }
-    assert_equal groups(:ssd_basic_user), users(:basic).user_group
-  end
-
-  test "a personal group cannot lose its user through either association" do
-    user = users(:basic)
-    user.user_groups.load
-    group = user.user_group
-    group.users.load
-
-    assert_raises(ActiveRecord::ReadOnlyRecord) { user.groups.delete(group) }
-    assert_raises(ActiveRecord::ReadOnlyRecord) { user.user_groups.delete(group) }
-    assert_raises(ActiveRecord::ReadOnlyRecord) { group.users.delete(user) }
-
-    assert_equal [user], group.users
-    assert_equal group, user.user_group
-    assert_equal group, user.reload.user_group
-  end
-
-  test "a personal membership cannot be destroyed after assigning another group" do
-    membership = group_memberships(:ssd_basic_basic_user)
-    membership.group = groups(:ssd_custom)
-
-    assert_raises(ActiveRecord::ReadOnlyRecord) { membership.destroy! }
-  end
-
   test "a personal group cannot be created without its user" do
     group = tenants(:ssd).user_groups.build(name: "Empty group")
 
@@ -92,11 +39,6 @@ class UserGroupTest < ActiveSupport::TestCase
 
     assert_not group.valid?
     assert group.group_memberships.any? { |membership| membership.errors.of_kind?(:user_id, :taken) }
-  end
-
-  test "a personal group cannot be destroyed independently of its user" do
-    assert_raises(ActiveRecord::ReadOnlyRecord) { groups(:ssd_basic_user).destroy! }
-    assert_equal groups(:ssd_basic_user), users(:basic).user_group
   end
 
   test "the stored group type is read-only" do

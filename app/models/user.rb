@@ -24,10 +24,8 @@ class User < ApplicationRecord
   has_one :draft_tag, foreign_key: :owner_id
   has_one :author_tag, foreign_key: :owner_id
   has_many :group_memberships, dependent: :destroy
-  with_options through: :group_memberships, dependent: :destroy do
-    has_many :groups
-    has_many :user_groups, class_name: "UserGroup", source: :group
-  end
+  has_many :groups, through: :group_memberships
+  has_many :user_groups, class_name: "UserGroup", through: :group_memberships, source: :group
   has_many :own_tags, class_name: 'Tag', inverse_of: :owner, foreign_key: :owner_id, dependent: :nullify
   has_many :message_drafts, foreign_key: :author_id, dependent: :destroy
   has_many :messages, foreign_key: :author_id, dependent: :nullify

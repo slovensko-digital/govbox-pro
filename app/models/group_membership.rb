@@ -23,11 +23,7 @@ class GroupMembership < ApplicationRecord
   end
 
   after_create :create_signing_tags!, if: -> { group.is_a?(SignerGroup) }
-  after_destroy :destroy_all_signature_requests!, if: :previously_persisted?, unless: :destroyed_with_user?
-
-  def readonly?
-    super || (persisted? && !destroyed_with_user? && !original_group.memberships_changeable?)
-  end
+  after_destroy :destroy_all_signature_requests!, if: -> { group.is_a?(SignerGroup) }
 
   def create_signing_tags!
     user_group = user.user_group
@@ -53,21 +49,7 @@ class GroupMembership < ApplicationRecord
   end
 
   def destroy_all_signature_requests!
-    signers = original_group
-    return unless signers.is_a?(SignerGroup)
-
-    tenant = signers.tenant
-    owner = tenant.users.find(user_id_in_database)
-    tenant.signature_requested_from_tags.where(owner: owner).find_tag_containing_group(owner.user_group)&.destroy
-  end
-
-  private
-
-  def destroyed_with_user?
-    destroyed_by_association&.active_record == User
-  end
-
-  def original_group
-    will_save_change_to_group_id? ? Group.find(group_id_in_database) : group
+    tag = group.tenant.signature_requested_from_tags.find_tag_containing_group(user.user_group)
+    tag.destroy if tag
   end
 end
