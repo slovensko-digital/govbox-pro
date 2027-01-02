@@ -35,6 +35,14 @@ class Group < ApplicationRecord
     type.in? EDITABLE_GROUP_TYPES
   end
 
+  def memberships_editable?
+    true
+  end
+
+  def single_user?
+    false
+  end
+
   def manage_access_tags_changeable?
     true
   end

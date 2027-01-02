@@ -13,6 +13,16 @@
 #  tenant_id              :bigint           not null
 #
 class UserGroup < Group
+  validates :group_memberships, length: { is: 1 }, on: :create
+
+  def memberships_editable?
+    false
+  end
+
+  def single_user?
+    true
+  end
+
   def signed_by_tag
     tenant.signed_by_tags.find_tag_containing_group(self)
   end

@@ -25,7 +25,7 @@ class User < ApplicationRecord
   has_one :author_tag, foreign_key: :owner_id
   has_many :group_memberships, dependent: :destroy
   has_many :groups, through: :group_memberships
-  has_many :user_groups, -> { where(type: "UserGroup") }, through: :group_memberships, source: :group
+  has_many :user_groups, class_name: "UserGroup", through: :group_memberships, source: :group
   has_many :own_tags, class_name: 'Tag', inverse_of: :owner, foreign_key: :owner_id, dependent: :nullify
   has_many :message_drafts, foreign_key: :author_id, dependent: :destroy
   has_many :messages, foreign_key: :author_id, dependent: :nullify
@@ -120,7 +120,7 @@ class User < ApplicationRecord
   end
 
   def handle_default_settings
-    user_group = groups.create!(name: name, type: "UserGroup", tenant_id: tenant_id)
+    user_group = user_groups.create!(name: name, tenant: tenant)
     group_memberships.create!(group: tenant.all_group)
 
     draft_tag = tenant.tags.create(

@@ -59,6 +59,18 @@ sk:
               public_key_is_private: "Je povolený iba verejný kľúč, nie súkromný."
               public_key_invalid_bits: "Kľúč musí mať presne 2048 bitov. Aktuálny kľúč má %{current_bits} bitov."
               public_key_invalid_format: "Neplatný RSA kľúč. Uistite sa, že vstup obsahuje PEM formát verejného kľúča."
+        user_group:
+          attributes:
+            group_memberships:
+              wrong_length: Osobná skupina musí mať práve jedného člena
+        group_membership:
+          attributes:
+            group_id:
+              taken: Osobná skupina už má používateľa
+              immutable: Skupinu členstva v osobnej skupine nie je možné zmeniť
+            user_id:
+              taken: Používateľ už má osobnú skupinu
+              immutable: Používateľa členstva v osobnej skupine nie je možné zmeniť
         message:
           limit_exceeded: 'Dosiahli ste limit %{limit} správ'
           remaining_limit: 'Správy nie je možné nahrať. Môžete nahrať iba %{remaining} správ, kým nedosiahnete limit'
