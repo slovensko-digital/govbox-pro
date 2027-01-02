@@ -39,6 +39,10 @@ class Group < ApplicationRecord
     true
   end
 
+  def single_user?
+    false
+  end
+
   def manage_access_tags_changeable?
     true
   end

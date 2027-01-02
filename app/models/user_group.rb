@@ -19,6 +19,10 @@ class UserGroup < Group
     false
   end
 
+  def single_user?
+    true
+  end
+
   def signed_by_tag
     tenant.signed_by_tags.find_tag_containing_group(self)
   end

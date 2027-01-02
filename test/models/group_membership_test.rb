@@ -65,6 +65,41 @@ class GroupMembershipTest < ActiveSupport::TestCase
     assert_equal groups(:ssd_all), membership.reload.group
   end
 
+  test "a personal group membership cannot move to another group" do
+    membership = group_memberships(:ssd_basic_basic_user)
+
+    assert_not membership.update(group: groups(:ssd_custom))
+    assert membership.errors.of_kind?(:group_id, :immutable)
+    assert_equal groups(:ssd_basic_user), membership.reload.group
+  end
+
+  test "a personal group membership cannot be reassigned to another user" do
+    membership = group_memberships(:ssd_basic_basic_user)
+    group_memberships(:ssd_basic_two_basic_two_user).destroy
+
+    assert_not membership.update(user: users(:basic_two))
+    assert membership.errors.of_kind?(:user_id, :immutable)
+    assert_equal users(:basic), membership.reload.user
+  end
+
+  test "an ordinary membership can move to another group" do
+    membership = group_memberships(:ssd_basic_all)
+
+    assert membership.update(group: groups(:ssd_custom))
+    assert_equal groups(:ssd_custom), membership.reload.group
+  end
+
+  test "an ordinary membership can be reassigned to another user" do
+    membership = GroupMembership.create!(user: users(:basic), group: groups(:ssd_custom))
+
+    assert membership.update(user: users(:basic_two))
+    assert_equal users(:basic_two), membership.reload.user
+  end
+
+  test "an unchanged personal group membership stays valid" do
+    assert group_memberships(:ssd_basic_basic_user).valid?
+  end
+
   test "validating an unchanged membership reuses the loaded group" do
     membership = groups(:ssd_all).group_memberships.find_by!(user: users(:basic))
 

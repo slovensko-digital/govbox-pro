@@ -15,11 +15,16 @@ class GroupMembership < ApplicationRecord
   belongs_to :group, inverse_of: :group_memberships
   belongs_to :user
 
-  with_options if: -> { group && !group.memberships_editable? } do
+  with_options if: -> { group&.single_user? } do
     validates :group_id, uniqueness: true
     validates :user_id, presence: true, uniqueness: {
       conditions: ->(membership) { where(group: membership.group.class.all) }
     }
+  end
+
+  with_options on: :update, if: -> { original_group&.single_user? } do
+    validates :group_id, unchanged: true
+    validates :user_id, unchanged: true
   end
 
   after_create :create_signing_tags!, if: -> { group.is_a?(SignerGroup) }
@@ -51,5 +56,11 @@ class GroupMembership < ApplicationRecord
   def destroy_all_signature_requests!
     tag = group.tenant.signature_requested_from_tags.find_tag_containing_group(user.user_group)
     tag.destroy if tag
+  end
+
+  private
+
+  def original_group
+    group_id_changed? ? Group.find_by(id: group_id_was) : group
   end
 end

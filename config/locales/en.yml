@@ -48,8 +48,10 @@ en:
           attributes:
             group_id:
               taken: "already has a member"
+              immutable: "of a personal group membership cannot be changed"
             user_id:
               taken: "already has a personal group"
+              immutable: "of a personal group membership cannot be changed"
         export:
           attributes:
             base:

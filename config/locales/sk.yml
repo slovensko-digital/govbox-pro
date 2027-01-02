@@ -67,8 +67,10 @@ sk:
           attributes:
             group_id:
               taken: Osobná skupina už má používateľa
+              immutable: Skupinu členstva v osobnej skupine nie je možné zmeniť
             user_id:
               taken: Používateľ už má osobnú skupinu
+              immutable: Používateľa členstva v osobnej skupine nie je možné zmeniť
         message:
           limit_exceeded: 'Dosiahli ste limit %{limit} správ'
           remaining_limit: 'Správy nie je možné nahrať. Môžete nahrať iba %{remaining} správ, kým nedosiahnete limit'

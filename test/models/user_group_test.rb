@@ -7,8 +7,13 @@ class UserGroupTest < ActiveSupport::TestCase
     group = groups(:ssd_basic_user)
 
     assert_not group.memberships_editable?
+    assert group.single_user?
     assert group.update(can_manage_access_tags: true)
     assert users(:basic).can_manage_access_tags?
+  end
+
+  test "ordinary groups are not single-user" do
+    assert_not groups(:ssd_custom).single_user?
   end
 
   test "rejects a second member of a personal group" do
